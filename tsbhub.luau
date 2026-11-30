@@ -1,0 +1,751 @@
+-- ============================================================
+-- ЧИСТЫЙ СКРИПТ (БАЗА OBSIDIAN + ZOMBIEMAN)
+-- ============================================================
+local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+
+local Options = Library.Options
+local Toggles = Library.Toggles
+
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+-- ============================================================
+-- НАСТРОЙКИ (БАЗОВЫЕ)
+-- ============================================================
+local Settings = {
+    ESPEnabled = false,
+    ESPMode = "SNIPER",
+    ShowFOV = false,
+    AIM_SPEED = 0.25,
+    FOV = 300
+}
+
+local isAiming = false
+local currentTarget = nil
+local running = true
+local mainConnection = nil
+
+local GlobalStates = {}
+local Highlights = {}
+
+-- FOV Круг
+local fovCircle = Drawing.new("Circle")
+fovCircle.Thickness = 2
+fovCircle.Transparency = 1
+fovCircle.Filled = false
+fovCircle.Visible = false
+fovCircle.Color = Color3.fromRGB(255, 255, 255) -- Белый цвет
+
+-- ============================================================
+-- 2D ОКНО ВИДЖЕТОВ
+-- ============================================================
+local TargetPlayer = nil
+
+local WidgetGui = Instance.new("ScreenGui")
+WidgetGui.Name = "WidgetGui"
+WidgetGui.ResetOnSpawn = false
+WidgetGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+WidgetGui.Enabled = false -- Изначально скрыто
+
+local WidgetFrame = Instance.new("Frame")
+WidgetFrame.Size = UDim2.new(0, 180, 0, 100)
+WidgetFrame.Position = UDim2.new(0, 20, 0.4, 0)
+WidgetFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+WidgetFrame.BorderSizePixel = 0
+WidgetFrame.Parent = WidgetGui
+Instance.new("UICorner", WidgetFrame).CornerRadius = UDim.new(0, 6)
+
+local stroke = Instance.new("UIStroke", WidgetFrame)
+stroke.Color = Color3.fromRGB(50, 50, 50)
+stroke.Thickness = 1
+
+-- Ник (по центру)
+local NameText = Instance.new("TextLabel")
+NameText.Size = UDim2.new(1, -10, 0, 25)
+NameText.Position = UDim2.new(0, 5, 0, 5)
+NameText.BackgroundTransparency = 1
+NameText.TextXAlignment = Enum.TextXAlignment.Center
+NameText.Font = Enum.Font.GothamBold
+NameText.TextSize = 14
+NameText.TextColor3 = Color3.fromRGB(240, 240, 240)
+NameText.Text = "Name"
+NameText.Parent = WidgetFrame
+
+-- РАЗДЕЛИТЕЛЬ (как в Obsidian)
+local divider = Instance.new("Frame")
+divider.Size = UDim2.new(1, 0, 0, 2) -- Толщина 2 пикселя, на всю ширину
+divider.Position = UDim2.new(0, 0, 0, 32)
+divider.BackgroundColor3 = Color3.fromRGB(45, 45, 45) -- Темный цвет, как в меню
+divider.BorderSizePixel = 0
+divider.Parent = WidgetFrame
+
+-- Место под виджеты
+local WidgetText = Instance.new("TextLabel")
+WidgetText.Size = UDim2.new(1, -15, 1, -40)
+WidgetText.Position = UDim2.new(0, 10, 0, 38)
+WidgetText.BackgroundTransparency = 1
+WidgetText.TextXAlignment = Enum.TextXAlignment.Left
+WidgetText.TextYAlignment = Enum.TextYAlignment.Top
+WidgetText.Font = Enum.Font.Gotham
+WidgetText.TextSize = 13
+WidgetText.TextColor3 = Color3.fromRGB(200, 200, 210)
+WidgetText.RichText = true
+WidgetText.Text = ""
+WidgetText.Parent = WidgetFrame
+
+-- ============================================================
+-- ОКНО
+-- ============================================================
+local Window = Library:CreateWindow({
+    Title = "MellstroyHub",
+    Footer = "v3.0 | Clean",
+    NotifySide = "Right",
+    ShowCustomCursor = false,
+    AutoShow = true,
+    Center = true
+})
+
+local Tabs = {
+    Main = Window:AddTab("Main", "crosshair"),
+    Settings = Window:AddTab("Settings", "settings"),
+}
+
+-- ============================================================
+-- ВКЛАДКА MAIN (VISUALS)
+-- ============================================================
+local VisualsGroup = Tabs.Main:AddGroupbox({
+    Side = "Left", -- Левый блок
+    Name = "Visuals",
+    IconName = "eye"
+})
+
+-- Тумблер Включить ESP
+VisualsGroup:AddToggle("EnableESP", {
+    Text = "Включить ESP",
+    Default = false,
+    Callback = function(state) 
+        Settings.ESPEnabled = state 
+    end
+})
+
+-- Режим ESP
+VisualsGroup:AddDropdown("ESPModeDropdown", {
+    Text = "Режим ESP",
+    Values = { "ALWAYS", "SNIPER" },
+    Default = "ALWAYS",
+    Callback = function(val) Settings.ESPMode = val end
+})
+
+-- Тумблер включения виджетов
+VisualsGroup:AddToggle("EnableWidgets", {
+    Text = "Включить Виджеты",
+    Default = false,
+    Callback = function(state)
+        if not state then
+            WidgetGui.Enabled = false
+            TargetPlayer = nil
+        end
+    end
+})
+
+-- Бинд для виджетов (вешаем на Label, а не на тумблер)
+VisualsGroup:AddLabel("Бинд Виджета"):AddKeyPicker("WidgetBind", {
+    Default = "V",
+    Mode = "Press",
+    Text = "Бинд Виджета",
+    Callback = function()
+        -- Ищем игрока в центре экрана (в твоем FOV)
+        local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+        local closest, shortest = nil, Settings.FOV
+        
+        for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local torso = player.Character:FindFirstChild("HumanoidRootPart")
+                local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                if torso and humanoid and humanoid.Health > 0 then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
+                    if onScreen then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        if dist < shortest then shortest = dist; closest = player end
+                    end
+                end
+            end
+        end
+        TargetPlayer = closest
+        if not TargetPlayer then
+            WidgetGui.Enabled = false -- Если нажали в воздух, выключаем
+        end
+    end
+})
+
+-- Дропдаун для виджетов (пока пустой, но готовый)
+VisualsGroup:AddDropdown("WidgetsList", {
+    Text = "Виджеты",
+    Values = { "HP", "Evade", "Death Counter", "Iframe" },
+    Default = {},
+    Multi = true,
+    Callback = function(val) end
+})
+
+-- ============================================================
+-- ПЕРЕМЕННЫЕ (НАСТАВНИК)
+-- ============================================================
+-- Создаем сканер, который работает в фоне независимо от всего
+task.spawn(function()
+    while running do
+        task.wait(0.1) -- Сканируем 10 раз в секунду, чтобы не грузить ПК
+        
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                
+                if humanoid then
+                    -- Инициализируем игрока в таблице, если его там нет
+                    if not GlobalStates[player] then
+                        GlobalStates[player] = {}
+                    end
+                    
+                    -- Переменная ХП: записываем текущее здоровье в Наставника
+                    GlobalStates[player].Health = humanoid.Health
+                end
+            end
+        end
+    end
+end)
+
+-- Сканер Дез Каунтера (Сайтама)
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local char = player.Character
+                local humanoid = char:FindFirstChildOfClass("Humanoid")
+                
+                if humanoid then
+                    -- Жесткая инициализация всех полей при первом заходе или респавне
+                    if not GlobalStates[player] then
+                        GlobalStates[player] = {}
+                    end
+                    local state = GlobalStates[player]
+                    
+                    -- Если поля нет, создаем его
+                    if state.CheckTimer == nil then state.CheckTimer = 0 end
+                    if state.IsCounter == nil then state.IsCounter = false end
+                    if state.WasUlting == nil then state.WasUlting = false end
+
+                    local isBald = char:GetAttribute("Character") == "Bald"
+                    local isUlting = isBald and (char:GetAttribute("Ulted") == true)
+
+                    if isBald then
+                        -- 1. Если он в ульте, запоминаем это
+                        if isUlting then
+                            state.WasUlting = true
+                            state.IsCounter = false
+                            state.CheckTimer = 0
+                        
+                        -- 2. Если ульта только что закончилась
+                        elseif state.WasUlting and not state.IsCounter then
+                            state.CheckTimer = 1.0 -- Ждем 1 секунду!
+                            state.WasUlting = false
+                        end
+
+                        -- 3. Проверяем скорость через 1 сек
+                        if state.CheckTimer > 0 then
+                            state.CheckTimer = state.CheckTimer - 0.1
+                            if state.CheckTimer <= 0 then
+                                if humanoid.WalkSpeed > 0 then
+                                    state.IsCounter = true
+                                    state.CounterEndTime = tick() + 12.5
+                                end
+                            end
+                        end
+
+                        -- 4. Снимаем каунтер по таймеру
+                        if state.IsCounter and tick() >= (state.CounterEndTime or 0) then
+                            state.IsCounter = false
+                        end
+                    else
+                        state.IsCounter = false
+                        state.WasUlting = false
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- Сканер Ифрейма (ForceField)
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local char = player.Character
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                
+                -- Проверяем наличие ForceField в персонаже
+                GlobalStates[player].IsIframe = (char:FindFirstChildOfClass("ForceField") ~= nil)
+            end
+        end
+    end
+end)
+
+-- Сканер Эвейда
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local char = player.Character
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                local state = GlobalStates[player]
+                local humanoid = char:FindFirstChildOfClass("Humanoid")
+
+                if humanoid and humanoid.Health <= 0 then
+                    -- Если умер, сбрасываем всё
+                    state.EvadeTime = 0
+                    state.OldEvade = 1
+                else
+                    local justEvaded = char:GetAttribute("JustEvasived")
+                    
+                    -- Если атрибута нет, значит эвейд готов, ставим заглушку 1
+                    if not justEvaded then
+                        state.OldEvade = 1
+                        state.EvadeEndTime = 0
+                    else
+                        -- Если атрибут есть, но мы видим его в первый раз
+                        if not state.OldEvade then
+                            state.OldEvade = justEvaded
+                            state.EvadeEndTime = 0 -- При заходе не запускаем, просто запоминаем
+                        -- Если число ИЗМЕНИЛОСЬ (игрок нажал кнопку)
+                        elseif state.OldEvade ~= justEvaded then
+                            state.OldEvade = justEvaded
+                            state.EvadeEndTime = tick() + 30 -- Запускаем таймер 30 секунд
+                        end
+                    end
+
+                    -- Считаем, сколько секунд осталось (для виджета)
+                    if state.EvadeEndTime and state.EvadeEndTime > tick() then
+                        state.EvadeTime = math.ceil(state.EvadeEndTime - tick())
+                    else
+                        state.EvadeTime = 0
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- ВКЛАДКА MAIN (ZOMBIEMAN)
+-- ============================================================
+local ZombieGroup = Tabs.Main:AddGroupbox({
+    Side = "Right",
+    Name = "ZombieMan",
+    IconName = "zap"
+})
+
+-- Тумблер Аимбота + Бинд
+ZombieGroup:AddToggle("AimbotToggle", {
+    Text = "Включить Аимбот",
+    Default = false,
+    Callback = function(state)
+        isAiming = state
+        if not isAiming then currentTarget = nil end
+    end
+}):AddKeyPicker("AimKey", {
+    Default = "E",
+    Mode = "Toggle",
+    Text = "Aim Key",
+    Callback = function(state)
+        isAiming = state
+        if not isAiming then currentTarget = nil end
+        if Toggles.AimbotToggle.Value ~= state then 
+            Toggles.AimbotToggle:SetValue(state) 
+        end
+    end
+})
+
+-- Настройки Аимбота
+ZombieGroup:AddSlider("AimFOV", {
+    Text = "FOV (Радиус)",
+    Default = Settings.FOV,
+    Min = 10,
+    Max = 1000,
+    Rounding = 0,
+    Callback = function(val) Settings.FOV = val end
+})
+
+ZombieGroup:AddSlider("AimSpeed", {
+    Text = "Скорость наведения",
+    Default = Settings.AIM_SPEED,
+    Min = 0.05,
+    Max = 1,
+    Rounding = 2,
+    Callback = function(val) Settings.AIM_SPEED = val end
+})
+
+-- FOV Vizualizer
+ZombieGroup:AddToggle("ShowFOVToggle", {
+    Text = "Vizualize FOV",
+    Default = false,
+    Callback = function(val) Settings.ShowFOV = val end
+})
+
+-- ============================================================
+-- ВКЛАДКА SETTINGS (UI + UNLOAD)
+-- ============================================================
+local SettingsGroup = Tabs.Settings:AddGroupbox({
+    Side = "Left",
+    Name = "Настройки UI",
+    IconName = "wrench"
+})
+
+SettingsGroup:AddLabel("Меню"):AddKeyPicker("MenuKeybind", {
+    Default = "RightShift",
+    NoUI = true,
+    Text = "Menu keybind"
+})
+Library.ToggleKeybind = Options.MenuKeybind
+
+SettingsGroup:AddDivider()
+SettingsGroup:AddButton({
+    Text = "Unload Script",
+    Func = function()
+        running = false
+        isAiming = false
+        currentTarget = nil
+        if mainConnection then pcall(function() mainConnection:Disconnect() end) end
+        if fovCircle then 
+            pcall(function() fovCircle.Visible = false; fovCircle:Remove() end) 
+        end
+        if WidgetGui then pcall(function() WidgetGui:Destroy() end) end
+        pcall(function() Library:Unload() end)
+        print("[БАЗА] Скрипт выгружен.")
+    end,
+    Tooltip = "Полностью выгружает скрипт"
+})
+
+-- ============================================================
+-- КОНФИГИ (СОХРАНЕНИЕ ВСЕГО)
+-- ============================================================
+ThemeManager:SetLibrary(Library)
+SaveManager:SetLibrary(Library)
+SaveManager:IgnoreThemeSettings()
+SaveManager:SetIgnoreIndexes({}) -- Разрешаем сохранять ВСЁ (включая бинды)
+SaveManager.ConfigFlags = { Keybinds = true } -- Принудительно сохраняем бинды
+SaveManager:SetFolder("MellstroyHub")
+SaveManager:BuildConfigSection(Tabs.Settings)
+ThemeManager:ApplyToTab(Tabs.Settings)
+SaveManager:LoadAutoloadConfig()
+
+local function CreateESP(player, character)
+    if player == LocalPlayer then return end
+    if Highlights[player] then Highlights[player]:Destroy() end
+    
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "PlayerESP"
+    highlight.Adornee = character
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    highlight.FillTransparency = 0.8 
+    highlight.OutlineTransparency = 0.3
+    highlight.Enabled = false
+    highlight.Parent = character
+    Highlights[player] = highlight
+
+    -- Создаем единый BillboardGui для текста
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "PlayerText"
+    billboard.Adornee = character:FindFirstChild("Head") or character
+    billboard.Size = UDim2.new(0, 200, 0, 40) -- Уменьшили высоту до 40
+    billboard.StudsOffset = Vector3.new(0, 2.8, 0) -- Чуть выше макушки
+    billboard.AlwaysOnTop = true
+    billboard.Enabled = false
+    billboard.Parent = character
+
+    -- Выравниваем по центру (текст будет расти вниз от центра)
+    local layout = Instance.new("UIListLayout")
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
+    layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    layout.VerticalAlignment = Enum.VerticalAlignment.Center -- ТЕПЕРЬ ЦЕНТР, А НЕ BOTTOM
+    layout.Padding = UDim.new(0, 2)
+    layout.Parent = billboard
+
+    -- 1. Ник (Первый сверху)
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name = "NameLabel"
+    nameLabel.Size = UDim2.new(1, 0, 0, 16)
+    nameLabel.LayoutOrder = 1
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Text = player.Name
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.TextSize = 14
+    nameLabel.TextStrokeTransparency = 0
+    nameLabel.Parent = billboard
+
+    -- 2. Дез Каунтер (Второй, ПОД ником)
+    local counterLabel = Instance.new("TextLabel")
+    counterLabel.Name = "CounterLabel"
+    counterLabel.Size = UDim2.new(1, 0, 0, 16)
+    counterLabel.LayoutOrder = 2
+    counterLabel.BackgroundTransparency = 1
+    counterLabel.Text = "Death Counter"
+    counterLabel.TextColor3 = Color3.fromRGB(255, 165, 0) -- Оранжевый
+    counterLabel.Font = Enum.Font.GothamBold
+    counterLabel.TextSize = 13
+    counterLabel.TextStrokeTransparency = 0
+    counterLabel.Visible = false
+    counterLabel.Parent = billboard
+
+    -- Сохраняем ссылки в глобальные таблицы
+    _G.CounterTexts = _G.CounterTexts or {}
+    _G.CounterTexts[player] = counterLabel
+    _G.NameTexts = _G.NameTexts or {}
+    _G.NameTexts[player] = billboard -- Сохраняем весь Billboard, чтобы включать его
+end
+
+-- ============================================================
+-- ЛОГИКА АИМБОТА
+-- ============================================================
+mainConnection = RunService.RenderStepped:Connect(function()
+    if not running then return end
+
+    if isAiming then
+        -- Ищем ближайшего к прицелу
+        if not currentTarget or not currentTarget.Character then
+            local closest, shortest = nil, Settings.FOV
+            local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+            
+            for _, player in pairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer and player.Character then
+                    local torso = player.Character:FindFirstChild("HumanoidRootPart")
+                    local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                    
+                    if torso and humanoid and humanoid.Health > 0 then
+                        local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
+                        if onScreen then
+                            local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                            if dist < shortest then 
+                                shortest = dist
+                                closest = player 
+                            end
+                        end
+                    end
+                end
+            end
+            currentTarget = closest
+        end
+
+        -- Наводимся на цель
+        if currentTarget and currentTarget.Character then
+            local torso = currentTarget.Character:FindFirstChild("HumanoidRootPart")
+            local humanoid = currentTarget.Character:FindFirstChildOfClass("Humanoid")
+            
+            if torso and humanoid and humanoid.Health > 0 then
+                Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, torso.Position), Settings.AIM_SPEED)
+            else 
+                currentTarget = nil 
+            end
+        end
+    end
+
+    -- ============================================================
+    -- ESP ОТРИСОВКА (Спрашиваем у Наставника)
+    -- ============================================================
+    for player, highlight in pairs(Highlights) do
+        local state = GlobalStates[player]
+        local character = player.Character
+        
+        if character and highlight.Parent and state then
+                -- Проверка режима (Снайпер / Всегда)
+    local isSniper = false
+    if LocalPlayer.Character then
+        if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then 
+            isSniper = true 
+        end
+    end
+    local shouldDraw = (Settings.ESPMode == "ALWAYS") or isSniper
+
+    if Settings.ESPEnabled and shouldDraw and state.Health and state.Health > 0 then
+                highlight.Enabled = true
+                
+                -- Включаем сам Billboard с ником (если ESP включен)
+                if _G.NameTexts and _G.NameTexts[player] then
+                    _G.NameTexts[player].Enabled = true
+                end
+
+                -- Приоритет 1: Iframe (Голубой) - если есть ForceField
+                if state.IsIframe then
+                    highlight.OutlineColor = Color3.fromRGB(0, 150, 255)
+                    highlight.FillColor = Color3.fromRGB(0, 150, 255)
+                    if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
+                
+                -- Приоритет 2: Дез Каунтер (Черный)
+                elseif state.IsCounter then
+                    highlight.OutlineColor = Color3.fromRGB(0, 0, 0)
+                    highlight.FillColor = Color3.fromRGB(0, 0, 0)
+                    if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = true end
+                
+                -- Приоритет 3: ХП
+                elseif state.Health > 70 then
+                    highlight.OutlineColor = Color3.fromRGB(255, 0, 0) -- Красный
+                    highlight.FillColor = Color3.fromRGB(255, 0, 0)
+                    if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
+                
+                elseif state.Health <= 70 and state.Health > 15 then
+                    highlight.OutlineColor = Color3.fromRGB(0, 255, 0) -- Зеленый
+                    highlight.FillColor = Color3.fromRGB(0, 255, 0)
+                    if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
+                
+                else
+                    highlight.OutlineColor = Color3.fromRGB(180, 0, 255) -- Фиолетовый
+                    highlight.FillColor = Color3.fromRGB(180, 0, 255)
+                    if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
+
+                    
+                end
+                
+            else
+                highlight.Enabled = false
+                if _G.NameTexts and _G.NameTexts[player] then
+                    _G.NameTexts[player].Enabled = false -- Скрываем ник вместе с обводкой
+                end
+            end
+        end
+    end
+
+    -- ============================================================
+    -- ОТРИСОВКА FOV
+    -- ============================================================
+    if Settings.ShowFOV then
+        fovCircle.Visible = true
+        fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+        fovCircle.Radius = Settings.FOV
+    else
+        fovCircle.Visible = false
+    end
+
+    -- ============================================================
+    -- ЛОГИКА 2D ВИДЖЕТА
+    -- ============================================================
+    if TargetPlayer and TargetPlayer.Character and Toggles.EnableWidgets.Value then
+        local humanoid = TargetPlayer.Character:FindFirstChildOfClass("Humanoid")
+        local state = GlobalStates[TargetPlayer]
+        
+        if humanoid and humanoid.Health > 0 and state then
+            WidgetGui.Enabled = true
+            
+            -- Ник пишем всегда
+            NameText.Text = TargetPlayer.Name
+            
+            -- Собираем текст для виджетов
+            local widgetTextContent = ""
+            
+             if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["HP"] then
+                local hp = math.floor(state.Health)
+                local hpColor = "#00FF00" -- Зеленый
+                if hp <= 15 then hpColor = "#FF0000" -- Красный
+                elseif hp <= 70 then hpColor = "#FFFF00" end -- Желтый
+                
+                -- Красивый формат: Серый текст "HP:" и цветное значение
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">HP:</font> <font color="'..hpColor..'">'..hp..'</font>\n'
+            end
+
+            -- Если выбран Evade
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Evade"] then
+                local evaText = "READY"
+                local evaColor = "#00FF00"
+                
+                -- Берем готовое число от Наставника
+                if state.EvadeTime and state.EvadeTime > 0 then
+                    evaText = state.EvadeTime .. "s"
+                    evaColor = "#FF6666"
+                end
+                
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">EVA:</font> <font color="'..evaColor..'">'..evaText..'</font>\n'
+            end
+
+                        -- Если выбран Death Counter
+                        if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Death Counter"] then
+                            local dcText = "OUT"
+                            local dcColor = "#AAAAAA" -- Серый (не в каунтере)
+                            
+                            if state.IsCounter then
+                                dcText = "IN"
+                                dcColor = "#FF0000" -- Красный (в каунтере)
+                            end
+                            
+                            widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">DC:</font> <font color="'..dcColor..'">'..dcText..'</font>\n'
+                        end
+            
+                        -- Если выбран Iframe
+                        if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Iframe"] then
+                            local iframeText = "OUT"
+                            local iframeColor = "#AAAAAA"
+                            
+                            if state.IsIframe then
+                                iframeText = "IN"
+                                iframeColor = "#00FFFF" -- Голубой (в ифрейме)
+                            end
+                            
+                            widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">IFRAME:</font> <font color="'..iframeColor..'">'..iframeText..'</font>\n'
+                        end
+            
+            -- Убираем лишний перенос строки в конце
+            if string.sub(widgetTextContent, -1) == "\n" then
+                widgetTextContent = string.sub(widgetTextContent, 1, -2)
+            end
+            
+            WidgetText.Text = widgetTextContent
+            
+        else
+            WidgetGui.Enabled = false 
+            TargetPlayer = nil
+        end
+    else
+        WidgetGui.Enabled = false
+    end
+
+end)
+
+-- ============================================================
+-- АВТО-ФИКСЕР ESP (Каждую секунду перерисовывает всё с нуля)
+-- ============================================================
+task.spawn(function()
+    while running do
+        task.wait(1) -- Перерисовываем раз в секунду
+        
+        local liveFolder = Workspace:FindFirstChild("Live")
+        if liveFolder then
+            -- 1. Сначала ПОЛНОСТЬЮ чистим старые обводки и текст
+            for plr, highlight in pairs(Highlights) do
+                if highlight then highlight:Destroy() end
+                if _G.CounterTexts and _G.CounterTexts[plr] then
+                    if _G.CounterTexts[plr].Parent then
+                        _G.CounterTexts[plr].Parent:Destroy()
+                    end
+                    _G.CounterTexts[plr] = nil
+                end
+            end
+            Highlights = {} -- Очищаем таблицу
+            
+            -- 2. Заново проходимся по всем в Live и создаем обводки
+            for _, child in ipairs(liveFolder:GetChildren()) do
+                if child:IsA("Model") then
+                    local plr = Players:GetPlayerFromCharacter(child)
+                    if plr and plr ~= LocalPlayer then
+                        CreateESP(plr, child) -- Создаем заново
+                    end
+                end
+            end
+        end
+    end
+end)
