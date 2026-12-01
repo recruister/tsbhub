@@ -112,26 +112,40 @@ padding.Parent = WidgetFrame
 local dragging = false
 local dragStart = nil
 local startPos = nil
+local dragConnection = nil
 
 WidgetFrame.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = true
         dragStart = input.Position
         startPos = WidgetFrame.Position
+        
+        -- Подключаем движение только когда зажали кнопку
+        if dragConnection then dragConnection:Disconnect() end
+        dragConnection = game:GetService("UserInputService").InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                local newX = startPos.X.Offset + delta.X
+                local newY = startPos.Y.Offset + delta.Y
+                
+                WidgetFrame.Position = UDim2.new(0, newX, 0, newY)
+                
+                -- Записываем в слайдеры для конфига
+                if Options.WidgetPosX then Options.WidgetPosX:SetValue(math.clamp(newX, 0, 2000)) end
+                if Options.WidgetPosY then Options.WidgetPosY:SetValue(math.clamp(newY, 0, 2000)) end
+            end
+        end)
     end
 end)
 
--- ВОТ ТУТ ИСПРАВЛЕНИЕ:
-game:GetService("UserInputService").InputChanged:Connect(function(input)
-    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-        local delta = input.Position - dragStart
-        WidgetFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-    end
-end)
-
+-- Отпускание мыши (работает даже если курсор ушел за пределы окна)
 game:GetService("UserInputService").InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         dragging = false
+        if dragConnection then
+            dragConnection:Disconnect()
+            dragConnection = nil
+        end
     end
 end)
 
@@ -234,6 +248,24 @@ VisualsGroup:AddToggle("ReturnAfterDeath", {
     Default = false,
     Callback = function(state) end
 })
+
+-- Скрытые слайдеры для сохранения позиции окна (они не видны в меню)
+VisualsGroup:AddSlider("WidgetPosX", {
+    Text = "", Default = 20, Min = 0, Max = 2000, Rounding = 0, Visible = false,
+    Callback = function(val) WidgetFrame.Position = UDim2.new(0, val, 0, WidgetFrame.Position.Y.Offset) end
+})
+
+VisualsGroup:AddSlider("WidgetPosY", {
+    Text = "", Default = 500, Min = 0, Max = 2000, Rounding = 0, Visible = false,
+    Callback = function(val) WidgetFrame.Position = UDim2.new(0, WidgetFrame.Position.X.Offset, 0, val) end
+})
+
+-- Применяем сохраненную позицию при старте
+task.delay(1, function()
+    if Options.WidgetPosX and Options.WidgetPosY then
+        WidgetFrame.Position = UDim2.new(0, Options.WidgetPosX.Value, 0, Options.WidgetPosY.Value)
+    end
+end)
 
 -- ============================================================
 -- ПЕРЕМЕННЫЕ (НАСТАВНИК)
@@ -737,19 +769,10 @@ mainConnection = RunService.RenderStepped:Connect(function()
     -- ============================================================
     -- ЛОГИКА 2D ВИДЖЕТА
     -- ============================================================
-    -- Сохраняем предыдущую цель для логики возврата
-    if not TargetPlayer then
-        if Toggles.EnableWidgets.Value and Options.ReturnAfterDeath and Options.ReturnAfterDeath.Value then
-            -- Если тумблер возврата включен, мы просто не сбрасываем TargetPlayer в nil
-            -- (он останется в памяти скрипта, даже если игрок умер)
-        end
-    end
-
     if TargetPlayer and Toggles.EnableWidgets.Value then
         local humanoid = TargetPlayer.Character and TargetPlayer.Character:FindFirstChildOfClass("Humanoid")
         local state = GlobalStates[TargetPlayer]
         
-        -- Если игрок жив и у нас есть данные
         if humanoid and humanoid.Health > 0 and state then
             WidgetGui.Enabled = true
             NameText.Text = TargetPlayer.Name
@@ -839,15 +862,12 @@ mainConnection = RunService.RenderStepped:Connect(function()
             WidgetText.Text = widgetTextContent
             
         else
-            -- Если игрок УМЕР
-            if Options.ReturnAfterDeath and Options.ReturnAfterDeath.Value then
-                -- Тумблер включен: оставляем TargetPlayer в памяти, но скрываем окно
-                WidgetGui.Enabled = false
-                -- Окно включится автоматически, когда humanoid.Health станет > 0
+            -- ЕСЛИ ИГРОК УМЕР
+            if Toggles.ReturnAfterDeath.Value then
+                WidgetGui.Enabled = false -- Просто скрываем окно, TargetPlayer НЕ стираем
             else
-                -- Тумблер выключен: забываем цель
                 WidgetGui.Enabled = false
-                TargetPlayer = nil
+                TargetPlayer = nil -- Стираем, если тумблер выключен
             end
         end
     else
