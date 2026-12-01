@@ -54,7 +54,8 @@ WidgetGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 WidgetGui.Enabled = false -- Изначально скрыто
 
 local WidgetFrame = Instance.new("Frame")
-WidgetFrame.Size = UDim2.new(0, 180, 0, 100)
+WidgetFrame.Size = UDim2.new(0, 180, 0, 0) -- Высота 0, будет расти сама
+WidgetFrame.AutomaticSize = Enum.AutomaticSize.Y -- АВТО-ВЫСОТА
 WidgetFrame.Position = UDim2.new(0, 20, 0.4, 0)
 WidgetFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 WidgetFrame.BorderSizePixel = 0
@@ -65,9 +66,9 @@ local stroke = Instance.new("UIStroke", WidgetFrame)
 stroke.Color = Color3.fromRGB(50, 50, 50)
 stroke.Thickness = 1
 
--- Ник (по центру)
+-- Верхняя часть с ником (фиксированная высота)
 local NameText = Instance.new("TextLabel")
-NameText.Size = UDim2.new(1, -10, 0, 25)
+NameText.Size = UDim2.new(1, -10, 0, 30)
 NameText.Position = UDim2.new(0, 5, 0, 5)
 NameText.BackgroundTransparency = 1
 NameText.TextXAlignment = Enum.TextXAlignment.Center
@@ -77,27 +78,62 @@ NameText.TextColor3 = Color3.fromRGB(240, 240, 240)
 NameText.Text = "Name"
 NameText.Parent = WidgetFrame
 
--- РАЗДЕЛИТЕЛЬ (как в Obsidian)
+-- Разделитель
 local divider = Instance.new("Frame")
-divider.Size = UDim2.new(1, 0, 0, 2) -- Толщина 2 пикселя, на всю ширину
-divider.Position = UDim2.new(0, 0, 0, 32)
-divider.BackgroundColor3 = Color3.fromRGB(45, 45, 45) -- Темный цвет, как в меню
+divider.Size = UDim2.new(1, 0, 0, 2)
+divider.Position = UDim2.new(0, 0, 0, 35)
+divider.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
 divider.BorderSizePixel = 0
 divider.Parent = WidgetFrame
 
--- Место под виджеты
+-- Контейнер для виджетов (тоже авто-высота)
 local WidgetText = Instance.new("TextLabel")
-WidgetText.Size = UDim2.new(1, -15, 1, -40)
-WidgetText.Position = UDim2.new(0, 10, 0, 38)
+WidgetText.Size = UDim2.new(1, -20, 0, 0) -- Высота 0, растет сама
+WidgetText.AutomaticSize = Enum.AutomaticSize.Y
+WidgetText.Position = UDim2.new(0, 10, 0, 42)
 WidgetText.BackgroundTransparency = 1
 WidgetText.TextXAlignment = Enum.TextXAlignment.Left
 WidgetText.TextYAlignment = Enum.TextYAlignment.Top
 WidgetText.Font = Enum.Font.Gotham
-WidgetText.TextSize = 13
+WidgetText.TextSize = 14
 WidgetText.TextColor3 = Color3.fromRGB(200, 200, 210)
 WidgetText.RichText = true
 WidgetText.Text = ""
 WidgetText.Parent = WidgetFrame
+
+-- Небольшой отступ внизу окна (чтобы текст не прилипал к краю)
+local padding = Instance.new("Frame")
+padding.Size = UDim2.new(1, 0, 0, 8) -- Отступ 8 пикселей внизу
+padding.Position = UDim2.new(0, 0, 1, 0) -- Привязка к низу
+padding.BackgroundTransparency = 1
+padding.Parent = WidgetFrame
+
+-- Логика перетаскивания (Drag)
+local dragging = false
+local dragStart = nil
+local startPos = nil
+
+WidgetFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = WidgetFrame.Position
+    end
+end)
+
+-- ВОТ ТУТ ИСПРАВЛЕНИЕ:
+game:GetService("UserInputService").InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        WidgetFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+game:GetService("UserInputService").InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
 
 -- ============================================================
 -- ОКНО
@@ -187,10 +223,16 @@ VisualsGroup:AddLabel("Бинд Виджета"):AddKeyPicker("WidgetBind", {
 -- Дропдаун для виджетов (пока пустой, но готовый)
 VisualsGroup:AddDropdown("WidgetsList", {
     Text = "Виджеты",
-    Values = { "HP", "Evade", "Death Counter", "Iframe" },
+    Values = { "HP", "Evade", "Death Counter", "Iframe", "Character", "Ulted", "Ultimate" },
     Default = {},
     Multi = true,
     Callback = function(val) end
+})
+
+VisualsGroup:AddToggle("ReturnAfterDeath", {
+    Text = "Возвращать после смерти",
+    Default = false,
+    Callback = function(state) end
 })
 
 -- ============================================================
@@ -337,6 +379,65 @@ task.spawn(function()
                     else
                         state.EvadeTime = 0
                     end
+                end
+            end
+        end
+    end
+end)
+
+-- Сканер Персонажа (Character)
+task.spawn(function()
+    while running do
+        task.wait(0.5)
+        local CharacterMap = {
+            Bald = "Saitama", Hunter = "Garou", Monster = "MonsterGarou",
+            Cyborg = "Genos", Ninja = "Sonic", Batter = "MetalBat",
+            Blade = "AtomicSamurai", Esper = "Tatsumaki", Purple = "Suiryu",
+            Tech = "ImperialChild", Zombie = "ZombieMan", KJ = "KJ", Sorcerer = "Gojo"
+        }
+        
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                local charAttr = player.Character:GetAttribute("Character")
+                
+                if charAttr and CharacterMap[charAttr] then
+                    GlobalStates[player].CharacterName = CharacterMap[charAttr]
+                else
+                    GlobalStates[player].CharacterName = "Unknown"
+                end
+            end
+        end
+    end
+end)
+
+-- Сканер Ulted (галочка)
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                -- Смотрим атрибут Ulted у персонажа
+                GlobalStates[player].Ulted = (player.Character:GetAttribute("Ulted") == true)
+            end
+        end
+    end
+end)
+
+-- Сканер Ultimate (число в Player)
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                -- Смотрим атрибут Ultimate в самом Player
+                local ultValue = player:GetAttribute("Ultimate")
+                if ultValue then
+                    GlobalStates[player].Ultimate = math.floor(ultValue + 0.5) -- Округление до целых
+                else
+                    GlobalStates[player].Ultimate = 0
                 end
             end
         end
@@ -636,14 +737,21 @@ mainConnection = RunService.RenderStepped:Connect(function()
     -- ============================================================
     -- ЛОГИКА 2D ВИДЖЕТА
     -- ============================================================
-    if TargetPlayer and TargetPlayer.Character and Toggles.EnableWidgets.Value then
-        local humanoid = TargetPlayer.Character:FindFirstChildOfClass("Humanoid")
+    -- Сохраняем предыдущую цель для логики возврата
+    if not TargetPlayer then
+        if Toggles.EnableWidgets.Value and Options.ReturnAfterDeath and Options.ReturnAfterDeath.Value then
+            -- Если тумблер возврата включен, мы просто не сбрасываем TargetPlayer в nil
+            -- (он останется в памяти скрипта, даже если игрок умер)
+        end
+    end
+
+    if TargetPlayer and Toggles.EnableWidgets.Value then
+        local humanoid = TargetPlayer.Character and TargetPlayer.Character:FindFirstChildOfClass("Humanoid")
         local state = GlobalStates[TargetPlayer]
         
+        -- Если игрок жив и у нас есть данные
         if humanoid and humanoid.Health > 0 and state then
             WidgetGui.Enabled = true
-            
-            -- Ник пишем всегда
             NameText.Text = TargetPlayer.Name
             
             -- Собираем текст для виджетов
@@ -698,6 +806,30 @@ mainConnection = RunService.RenderStepped:Connect(function()
                             
                             widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">IFRAME:</font> <font color="'..iframeColor..'">'..iframeText..'</font>\n'
                         end
+
+                                    -- Если выбран Character
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Character"] then
+                local charName = state.CharacterName or "Unknown"
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">CHAR:</font> <font color="#FFFFFF">'..charName..'</font>\n'
+            end
+
+            -- Если выбран Ulted
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Ulted"] then
+                local isUlt = state.Ulted
+                local uText = isUlt and "ON" or "OFF"
+                local uColor = isUlt and "#00FF00" or "#FF6666"
+                
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">ULT:</font> <font color="'..uColor..'">'..uText..'</font>\n'
+            end
+
+            -- Если выбран Ultimate
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Ultimate"] then
+                local ultVal = state.Ultimate or 0
+                local ultColor = "#FFFFFF"
+                if ultVal >= 100 then ultColor = "#00FF00" end -- Зеленый если шкала полная
+                
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">ULT %:</font> <font color="'..ultColor..'">'..ultVal..'</font>\n'
+            end
             
             -- Убираем лишний перенос строки в конце
             if string.sub(widgetTextContent, -1) == "\n" then
@@ -707,8 +839,16 @@ mainConnection = RunService.RenderStepped:Connect(function()
             WidgetText.Text = widgetTextContent
             
         else
-            WidgetGui.Enabled = false 
-            TargetPlayer = nil
+            -- Если игрок УМЕР
+            if Options.ReturnAfterDeath and Options.ReturnAfterDeath.Value then
+                -- Тумблер включен: оставляем TargetPlayer в памяти, но скрываем окно
+                WidgetGui.Enabled = false
+                -- Окно включится автоматически, когда humanoid.Health станет > 0
+            else
+                -- Тумблер выключен: забываем цель
+                WidgetGui.Enabled = false
+                TargetPlayer = nil
+            end
         end
     else
         WidgetGui.Enabled = false
