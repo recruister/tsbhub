@@ -23,7 +23,9 @@ local Settings = {
     ESPMode = "SNIPER",
     ShowFOV = false,
     AIM_SPEED = 0.25,
-    FOV = 300
+    FOV = 300,
+    FOVColorOff = Color3.fromRGB(255, 255, 255), -- Белый (выключен)
+    FOVColorOn = Color3.fromRGB(255, 0, 0)
 }
 
 local isAiming = false
@@ -61,6 +63,92 @@ WidgetFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 WidgetFrame.BorderSizePixel = 0
 WidgetFrame.Parent = WidgetGui
 Instance.new("UICorner", WidgetFrame).CornerRadius = UDim.new(0, 6)
+
+-- ============================================================
+-- ОКНО СПИСКА БИНДОВ (ОТДЕЛЬНЫЙ GUI)
+-- ============================================================
+local BindGui = Instance.new("ScreenGui")
+BindGui.Name = "BindGui"
+BindGui.ResetOnSpawn = false
+BindGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+BindGui.Enabled = true -- Всегда включен
+
+local BindListFrame = Instance.new("Frame")
+BindListFrame.Size = UDim2.new(0, 180, 0, 0)
+BindListFrame.AutomaticSize = Enum.AutomaticSize.Y
+BindListFrame.Position = UDim2.new(0, 210, 0.4, 0) -- Справа от виджетов
+BindListFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+BindListFrame.BorderSizePixel = 0
+BindListFrame.Visible = false -- Скрыт, пока не нажмем тумблер
+BindListFrame.Parent = BindGui -- <-- ПРИВЯЗЫВАЕМ К НОВОМУ GUI
+Instance.new("UICorner", BindListFrame).CornerRadius = UDim.new(0, 6)
+
+local strokeBind = Instance.new("UIStroke", BindListFrame)
+strokeBind.Color = Color3.fromRGB(50, 50, 50)
+strokeBind.Thickness = 1
+
+local BindTitle = Instance.new("TextLabel")
+BindTitle.Size = UDim2.new(1, -10, 0, 30)
+BindTitle.Position = UDim2.new(0, 5, 0, 5)
+BindTitle.BackgroundTransparency = 1
+BindTitle.TextXAlignment = Enum.TextXAlignment.Center
+BindTitle.Font = Enum.Font.GothamBold
+BindTitle.TextSize = 14
+BindTitle.TextColor3 = Color3.fromRGB(240, 240, 240)
+BindTitle.Text = "Активные бинды"
+BindTitle.Parent = BindListFrame
+
+local dividerBind = Instance.new("Frame")
+dividerBind.Size = UDim2.new(1, 0, 0, 2)
+dividerBind.Position = UDim2.new(0, 0, 0, 35)
+dividerBind.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+dividerBind.BorderSizePixel = 0
+dividerBind.Parent = BindListFrame
+
+local BindText = Instance.new("TextLabel")
+BindText.Size = UDim2.new(1, -20, 0, 0) -- Отступ по 10 пикселей с каждой стороны
+BindText.AutomaticSize = Enum.AutomaticSize.Y
+BindText.Position = UDim2.new(0, 10, 0, 42)
+BindText.BackgroundTransparency = 1
+BindText.TextXAlignment = Enum.TextXAlignment.Left
+BindText.TextYAlignment = Enum.TextYAlignment.Top
+BindText.Font = Enum.Font.Gotham
+BindText.TextSize = 13
+BindText.TextColor3 = Color3.fromRGB(200, 200, 210)
+BindText.RichText = true
+BindText.Text = ""
+BindText.Parent = BindListFrame
+
+-- Перетаскивание
+local draggingBind = false
+local dragStartBind = nil
+local startPosBind = nil
+local dragConnectionBind = nil
+
+BindListFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        draggingBind = true
+        dragStartBind = input.Position
+        startPosBind = BindListFrame.Position
+        if dragConnectionBind then dragConnectionBind:Disconnect() end
+        dragConnectionBind = game:GetService("UserInputService").InputChanged:Connect(function(input)
+            if draggingBind and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStartBind
+                BindListFrame.Position = UDim2.new(startPosBind.X.Scale, startPosBind.X.Offset + delta.X, startPosBind.Y.Scale, startPosBind.Y.Offset + delta.Y)
+            end
+        end)
+    end
+end)
+
+game:GetService("UserInputService").InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        draggingBind = false
+        if dragConnectionBind then
+            dragConnectionBind:Disconnect()
+            dragConnectionBind = nil
+        end
+    end
+end)
 
 local stroke = Instance.new("UIStroke", WidgetFrame)
 stroke.Color = Color3.fromRGB(50, 50, 50)
@@ -266,6 +354,14 @@ task.delay(1, function()
         WidgetFrame.Position = UDim2.new(0, Options.WidgetPosX.Value, 0, Options.WidgetPosY.Value)
     end
 end)
+
+VisualsGroup:AddToggle("ShowBindsList", {
+    Text = "Список активных биндов",
+    Default = false,
+    Callback = function(state)
+        BindListFrame.Visible = state -- Показываем/скрываем окно
+    end
+})
 
 -- ============================================================
 -- ПЕРЕМЕННЫЕ (НАСТАВНИК)
@@ -485,6 +581,54 @@ local ZombieGroup = Tabs.Main:AddGroupbox({
     IconName = "zap"
 })
 
+-- Тумблер АвтоБота + Бинд
+ZombieGroup:AddToggle("AutoBotToggle", {
+    Text = "Включить АвтоБота",
+    Default = false,
+    Callback = function(state)
+        if state then
+            -- Запоминаем текущий FOV (который был до включения бота)
+            Settings.SavedFOV = Settings.FOV
+            
+            -- Автоматически включаем Аимбот (чтобы он наводил)
+            if not Toggles.AimbotToggle.Value then
+                Toggles.AimbotToggle:SetValue(true)
+                isAiming = true
+            end
+        else
+            -- При выключении возвращаем FOV и выключаем аимбот
+            if Settings.SavedFOV then
+                Settings.FOV = Settings.SavedFOV
+                if Options.AimFOV then Options.AimFOV:SetValue(Settings.FOV) end
+            end
+            if Toggles.AimbotToggle.Value then
+                Toggles.AimbotToggle:SetValue(false)
+                isAiming = false
+                currentTarget = nil
+            end
+        end
+    end
+}):AddKeyPicker("AutoBotKey", {
+    Default = "Q",
+    Mode = "Toggle",
+    Text = "AutoBot Key",
+    Callback = function(state)
+        if Toggles.AutoBotToggle.Value ~= state then 
+            Toggles.AutoBotToggle:SetValue(state) 
+        end
+    end
+})
+
+ZombieGroup:AddDropdown("ChecksList", {
+    Text = "Проверки",
+    Values = { "Check HP < 70" },
+    Default = {},
+    Multi = true,
+    Callback = function(val) end
+})
+
+ZombieGroup:AddDivider()
+
 -- Тумблер Аимбота + Бинд
 ZombieGroup:AddToggle("AimbotToggle", {
     Text = "Включить Аимбот",
@@ -532,6 +676,16 @@ ZombieGroup:AddToggle("ShowFOVToggle", {
     Callback = function(val) Settings.ShowFOV = val end
 })
 
+ZombieGroup:AddLabel("Цвет FOV (OFF)"):AddColorPicker("FOVColorOff", {
+    Default = Settings.FOVColorOff,
+    Callback = function(val) Settings.FOVColorOff = val end
+})
+
+ZombieGroup:AddLabel("Цвет FOV (ON)"):AddColorPicker("FOVColorOn", {
+    Default = Settings.FOVColorOn,
+    Callback = function(val) Settings.FOVColorOn = val end
+})
+
 -- ============================================================
 -- ВКЛАДКА SETTINGS (UI + UNLOAD)
 -- ============================================================
@@ -560,6 +714,7 @@ SettingsGroup:AddButton({
             pcall(function() fovCircle.Visible = false; fovCircle:Remove() end) 
         end
         if WidgetGui then pcall(function() WidgetGui:Destroy() end) end
+        if BindGui then pcall(function() BindGui:Destroy() end) end
         pcall(function() Library:Unload() end)
         print("[БАЗА] Скрипт выгружен.")
     end,
@@ -661,14 +816,29 @@ mainConnection = RunService.RenderStepped:Connect(function()
                 if player ~= LocalPlayer and player.Character then
                     local torso = player.Character:FindFirstChild("HumanoidRootPart")
                     local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                    local state = GlobalStates[player]
                     
-                    if torso and humanoid and humanoid.Health > 0 then
+                    if torso and humanoid and humanoid.Health > 0 and state then
                         local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
                         if onScreen then
                             local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                            if dist < shortest then 
-                                shortest = dist
-                                closest = player 
+                            if dist < shortest then
+                                
+                                -- ЛОГИКА АВТОБОТА (Фильтр проверок)
+                                local isValid = true
+                                if Toggles.AutoBotToggle and Toggles.AutoBotToggle.Value then
+                                    -- Если включен АвтоБот, проверяем ХП
+                                    if Options.ChecksList and Options.ChecksList.Value and Options.ChecksList.Value["Check HP < 70"] then
+                                        if state.Health >= 70 then
+                                            isValid = false -- Пропускаем, если ХП больше 70
+                                        end
+                                    end
+                                end
+                                
+                                if isValid then
+                                    shortest = dist
+                                    closest = player 
+                                end
                             end
                         end
                     end
@@ -684,6 +854,34 @@ mainConnection = RunService.RenderStepped:Connect(function()
             
             if torso and humanoid and humanoid.Health > 0 then
                 Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, torso.Position), Settings.AIM_SPEED)
+                
+                -- ЛОГИКА ВЫСТРЕЛА (Если это АвтоБот)
+                if Toggles.AutoBotToggle and Toggles.AutoBotToggle.Value then
+                    -- Стреляем только если снайперка готова
+                    local isSniperReady = false
+                    if LocalPlayer.Character then
+                        if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then 
+                            isSniperReady = true 
+                        end
+                    end
+
+                    if isSniperReady then
+                        local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
+                        if onScreen then
+                            local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+                            local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                            -- Если прицел точно на цели
+                            if dist < 15 then
+                                if mouse1press then
+                                    mouse1press()
+                                    task.wait(0.05)
+                                    if mouse1release then mouse1release() end
+                                end
+                            end
+                        end
+                    end
+                end
+                
             else 
                 currentTarget = nil 
             end
@@ -762,6 +960,13 @@ mainConnection = RunService.RenderStepped:Connect(function()
         fovCircle.Visible = true
         fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
         fovCircle.Radius = Settings.FOV
+        
+        -- Меняем цвет в зависимости от того, наводится ли Аимбот
+        if isAiming then
+            fovCircle.Color = Settings.FOVColorOn
+        else
+            fovCircle.Color = Settings.FOVColorOff
+        end
     else
         fovCircle.Visible = false
     end
@@ -874,6 +1079,48 @@ mainConnection = RunService.RenderStepped:Connect(function()
         WidgetGui.Enabled = false
     end
 
+         -- ============================================================
+    -- ЛОГИКА ОБНОВЛЕНИЯ СПИСКА БИНДОВ
+    -- ============================================================
+    if Toggles.ShowBindsList and Toggles.ShowBindsList.Value then
+        local bindTextContent = ""
+        
+        local function cleanKey(key)
+            return tostring(key):gsub("Enum.KeyCode.", ""):gsub("Enum.UserInputType.", "")
+        end
+
+        local function AddBind(name, key, isActive)
+            local statusText = isActive and '<font color="#00FF00">ON</font>' or '<font color="#FF6666">OFF</font>'
+            bindTextContent = bindTextContent .. '<font color="#AAAAAA">' .. name .. ':</font> <font color="#FFFFFF">' .. cleanKey(key) .. '</font> - ' .. statusText .. '\n'
+        end
+
+        -- 1. Аимбот
+        if Toggles.AimbotToggle and Options.AimKey then
+            AddBind("Aimbot", Options.AimKey.Value, Toggles.AimbotToggle.Value)
+        end
+
+        -- 2. АвтоБот
+        if Toggles.AutoBotToggle and Options.AutoBotKey then
+            AddBind("AutoBot", Options.AutoBotKey.Value, Toggles.AutoBotToggle.Value)
+        end
+
+        -- 3. Виджеты (БЕЗ ON/OFF, ПРОСТО БИНД)
+        if Options.WidgetBind then
+            local cleanKey = cleanKey(Options.WidgetBind.Value)
+            bindTextContent = bindTextContent .. '<font color="#AAAAAA">Widgets:</font> <font color="#FFFFFF">' .. cleanKey .. '</font>\n'
+        end
+
+        -- Убираем лишний перенос строки в конце
+        if string.sub(bindTextContent, -1) == "\n" then
+            bindTextContent = string.sub(bindTextContent, 1, -2)
+        end
+
+        -- ДОБАВЛЯЕМ ОТСТУП СНИЗУ (невидимая точка, чтобы окно растянулось)
+        bindTextContent = bindTextContent .. '\n<font color="#000000" size="4">.</font>'
+
+        BindText.Text = bindTextContent
+    end
+
 end)
 
 -- ============================================================
@@ -904,6 +1151,38 @@ task.spawn(function()
                     if plr and plr ~= LocalPlayer then
                         CreateESP(plr, child) -- Создаем заново
                     end
+                end
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- АВТОБОТ ЛОГИКА (Управление Аимботом)
+-- ============================================================
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        
+        if Toggles.AutoBotToggle and Toggles.AutoBotToggle.Value then
+            -- 1. Проверяем готовность снайперки (SniperAim)
+            local isSniperReady = false
+            if LocalPlayer.Character then
+                if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then 
+                    isSniperReady = true 
+                end
+            end
+
+            -- 2. Управляем FOV
+            if isSniperReady then
+                -- Если снайперка готова, ставим макс FOV для поиска
+                Settings.FOV = 1000
+                if Options.AimFOV then Options.AimFOV:SetValue(1000) end
+            else
+                -- Если идет перезарядка, возвращаем старый FOV
+                if Settings.SavedFOV then
+                    Settings.FOV = Settings.SavedFOV
+                    if Options.AimFOV then Options.AimFOV:SetValue(Settings.SavedFOV) end
                 end
             end
         end
