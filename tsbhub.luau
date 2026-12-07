@@ -1,10 +1,11 @@
 -- ============================================================
 -- ЧИСТЫЙ СКРИПТ (БАЗА OBSIDIAN + ZOMBIEMAN)
 -- ============================================================
-local repo = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
-local Library = loadstring(game:HttpGet(repo .. "Library.lua"))()
-local ThemeManager = loadstring(game:HttpGet(repo .. "addons/ThemeManager.lua"))()
-local SaveManager = loadstring(game:HttpGet(repo .. "addons/SaveManager.lua"))()
+local ObsidianBase = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua"))()
+local ThemeManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/addons/ThemeManager.lua"))()
+local SaveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/addons/SaveManager.lua"))()
 
 local Options = Library.Options
 local Toggles = Library.Toggles
@@ -12,8 +13,10 @@ local Toggles = Library.Toggles
 local Workspace = game:GetService("Workspace")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 local LocalPlayer = Players.LocalPlayer
 local Camera = Workspace.CurrentCamera
+local LastAttackTime = 0 -- Таймер атаки
 
 -- ============================================================
 -- НАСТРОЙКИ (БАЗОВЫЕ)
@@ -24,14 +27,131 @@ local Settings = {
     ShowFOV = false,
     AIM_SPEED = 0.25,
     FOV = 300,
-    FOVColorOff = Color3.fromRGB(255, 255, 255), -- Белый (выключен)
-    FOVColorOn = Color3.fromRGB(255, 0, 0)
+    FOVColorOff = Color3.fromRGB(255, 255, 255),
+    FOVColorOn = Color3.fromRGB(255, 0, 0),
+    AutoTargetEnabled = false,
+    AutoTargetDistance = 5,
+    PlasmaEnabled = false,
+}
+
+-- ============================================================
+-- ТАБЛИЦЫ СКИЛЛОВ
+-- ============================================================
+local SkillMap = {
+    -- Saitama
+    ["10468665991"] = { name = "Normal Punch", cd = 20, slot = 1 },
+    ["10466974800"] = { name = "Consecutive Punches", cd = 15, slot = 2 },
+    ["10471336737"] = { name = "Shove", cd = 10, slot = 3 },
+    ["12510170988"] = { name = "Uppercut", cd = 20, slot = 4 },
+    ["11365563255"] = { name = "Table Flip", cd = 0, isUlt = true, slot = 2 },
+    ["12983333733"] = { name = "Serious Punch", cd = 0, isUlt = true, slot = 3 },
+    ["13927612951"] = { name = "Omni Directional Punch", cd = 0, isUlt = true, slot = 4 },
+    -- Garou
+    ["12272894215"] = { name = "Flowing Water", cd = 17.5, slot = 1 },
+    ["12296882427"] = { name = "Lethal Whirlwind Stream", cd = 20, slot = 2 },
+    ["12307656616"] = { name = "Hunter's Grasp", cd = 15, slot = 3 },
+    ["12351854556"] = { name = "Prey's Peril", cd = 17.5, slot = 4 },
+    ["12460977270"] = { name = "Water Stream Cutting Fist", cd = 8.5, slot = 1 },
+    ["12463072679"] = { name = "The Final Hunt", cd = 9999, slot = 2 },
+    ["14057231976"] = { name = "Rock Splitting Fist", cd = 14, slot = 3 },
+    ["13630786846"] = { name = "Crushed Rock", cd = 9.5, slot = 4 },
+    ["72451715583225"] = { name = "Crushed Rock", cd = 9.5, slot = 4 },
+    -- Monster Garou
+    ["101588604872680"] = { name = "Doom Dive", cd = 25, slot = 1 },
+    ["105442749844047"] = { name = "Crowd Buster", cd = 22, slot = 2 },
+    ["109617620932970"] = { name = "Hammer Heel", cd = 20, slot = 3 },
+    ["135289891173395"] = { name = "Hammer Heel", cd = 20, slot = 3 },
+    ["125955606488863"] = { name = "Binding Cloth", cd = 20, slot = 4 },
+    ["85025226664507"] = { name = "Hunter's Mark", cd = 22.5, slot = 1 },
+    ["84363696088617"] = { name = "Great Fajin", cd = 21, slot = 2 },
+    ["107484339495811"] = { name = "God Slayer", cd = 26.5, slot = 3 },
+    ["136465810903839"] = { name = "Sky Ripping Fist", cd = 16.5, slot = 4 },
+    -- Cosmic Garou
+    ["79527508933159"] = { name = "Nuclear Fission", cd = 22.5, slot = 1 },
+    ["139070970861356"] = { name = "Singularity", cd = 27.5, slot = 2 },
+    ["121326674097055"] = { name = "Gamma Ray Burst", cd = 100, slot = 3 },
+    -- Genos
+    ["12534735382"] = { name = "Machine Gun Blows", cd = 15, slot = 1 },
+    ["12502664044"] = { name = "Ignition Burst", cd = 17.5, slot = 2 },
+    ["12618271998"] = { name = "Blitz Shot", cd = 25, slot = 3 },
+    ["12684390285"] = { name = "Jet Dive", cd = 17.5, slot = 4 },
+    ["14721837245"] = { name = "Thunder Kick", cd = 15, slot = 1 },
+    ["12832505612"] = { name = "Speedblitz Dropkick", cd = 20, slot = 2 },
+    ["13083332742"] = { name = "Flamewave Cannon", cd = 25, slot = 3 },
+    ["13146710762"] = { name = "Incinerate", cd = 9999, slot = 4 },
+    -- Sonic
+    ["13376869471"] = { name = "Flash Strike", cd = 17.5, slot = 1 },
+    ["13294790250"] = { name = "Whirlwind Kick", cd = 20, slot = 2 },
+    ["13362587853"] = { name = "Scatter", cd = 21.3, slot = 3 },
+    ["13501296372"] = { name = "Explosive Shuriken", cd = 17.5, slot = 4 },
+    ["13556985475"] = { name = "Explosive Shuriken", cd = 17.5, slot = 4 },
+    ["13632347366"] = { name = "Twinblade Rush", cd = 20, slot = 1 },
+    ["13643152947"] = { name = "Straight On", cd = 17, slot = 2 },
+    ["13723174078"] = { name = "Carnage", cd = 25, slot = 3 },
+    ["13881335713"] = { name = "Fourfold Flashstrike", cd = 25, slot = 4 },
+    -- MetaBat
+    ["14004235777"] = { name = "Homerun", cd = 17.5, slot = 1 },
+    ["14046756619"] = { name = "Beatdown", cd = 23, slot = 2 },
+    ["14299135500"] = { name = "Grand Slam", cd = 20, slot = 3 },
+    ["14351441234"] = { name = "Foul Ball", cd = 23, slot = 4 },
+    ["14719290328"] = { name = "Savage Tornado", cd = 17, slot = 1 },
+    ["14701242661"] = { name = "Brutal Beatdown", cd = 30, slot = 2 },
+    ["14900168720"] = { name = "Strength Difference", cd = 20, slot = 3 },
+    ["15128849047"] = { name = "Death Blow", cd = 9999, slot = 4 },
+    -- AtomicSamurai
+    ["15290930205"] = { name = "Quick Slice", cd = 20, slot = 1 },
+    ["15145462680"] = { name = "Atmos Cleave", cd = 22, slot = 2 },
+    ["15295895753"] = { name = "Pinpoint Cut", cd = 17, slot = 3 },
+    ["15311685628"] = { name = "Split Second Counter", cd = 17.5, slot = 4 },
+    ["15520132233"] = { name = "Sunset", cd = 15, slot = 1 },
+    ["15676072469"] = { name = "Solar Cleave", cd = 15, slot = 2 },
+    ["16062410809"] = { name = "Sunrise", cd = 20, slot = 3 },
+    ["16082123712"] = { name = "Atomic Slash", cd = 9999, slot = 4 },
+    -- Tatsumaki
+    ["16139108718"] = { name = "Crushing Pull", cd = 21, slot = 1 },
+    ["16515850153"] = { name = "Windstorm Fury", cd = 20, slot = 2 },
+    ["16431491215"] = { name = "Stone Coffin", cd = 25, slot = 3 },
+    ["16597322398"] = { name = "Expulsive Push", cd = 19, slot = 4 },
+    ["16737255386"] = { name = "Cosmic Strike", cd = 30, slot = 1 },
+    ["17464644182"] = { name = "Psychic Ricochet", cd = 15, slot = 2 },
+    ["17275150809"] = { name = "Terrible Tornado", cd = 9999, slot = 3 },
+    ["17860467628"] = { name = "Sky Snatcher", cd = 17, slot = 4 },
+    -- Suiryu
+    ["17799224866"] = { name = "Bullet Barrage", cd = 20, slot = 1 },
+    ["17838006839"] = { name = "Vanishing Kick", cd = 23, slot = 2 },
+    ["17857788598"] = { name = "Whirlwind Drop", cd = 15, slot = 3 },
+    ["18179181663"] = { name = "Head First", cd = 20, slot = 4 },
+    ["129651400898906"] = { name = "Grand Fissure", cd = 18, slot = 1 },
+    ["18896229321"] = { name = "Twin Fangs", cd = 15, slot = 2 },
+    ["18897119503"] = { name = "Earth Splitting Strike", cd = 30, slot = 3 },
+    ["106755459092436"] = { name = "Last Breath", cd = 9999, slot = 4 },
+    -- ImperialChild
+    ["113166426814229"] = { name = "Weboom", cd = 18.5, slot = 1 },
+    ["116753755471636"] = { name = "Plasma Cannon", cd = 19, slot = 2 },
+    ["77509627104305"] = { name = "Trinity Tear", cd = 25, slot = 3 },
+    ["91353107056596"] = { name = "Twin Burst", cd = 21.3, slot = 4 },
+    -- ZombieMan
+    ["121535378064818"] = { name = "Grave Maker", cd = 16.5, slot = 1 },
+    ["124962465789551"] = { name = "Blast Breaker", cd = 22, slot = 2 },
+    ["113371045983638"] = { name = "Point Blank", cd = 18, slot = 3 },
+    ["118270485922095"] = { name = "Crossfire", cd = 21, slot = 4 },
+    ["134645998521492"] = { name = "Sky High", cd = 16, slot = 1 },
+    ["84858123728901"] = { name = "Stay Put", cd = 18, slot = 2 },
+    ["73208649774954"] = { name = "Devastation", cd = 27, slot = 3 },
+    ["128099810023517"] = { name = "Phantom Frenzy", cd = 17.5, slot = 1 },
+    ["118099168942255"] = { name = "High Caliber", cd = 20, slot = 2 },
+    ["115734000125323"] = { name = "Intervention", cd = 17, slot = 1 },
+    ["71181015443030"] = { name = "Nuclear Fission", cd = 120 },
 }
 
 local isAiming = false
+local BlockM1Until = 0
 local currentTarget = nil
 local running = true
 local mainConnection = nil
+local botTarget = nil
+local botCooldown = 0
+local AllConnections = {}
 
 local GlobalStates = {}
 local Highlights = {}
@@ -42,45 +162,132 @@ fovCircle.Thickness = 2
 fovCircle.Transparency = 1
 fovCircle.Filled = false
 fovCircle.Visible = false
-fovCircle.Color = Color3.fromRGB(255, 255, 255) -- Белый цвет
+fovCircle.Color = Color3.fromRGB(255, 255, 255)
+
+local ultTimerLine = Drawing.new("Line")
+ultTimerLine.Thickness = 6
+ultTimerLine.Visible = false
+
+local sniperTimerLine = Drawing.new("Line")
+sniperTimerLine.Thickness = 6
+sniperTimerLine.Visible = false
 
 -- ============================================================
 -- 2D ОКНО ВИДЖЕТОВ
 -- ============================================================
 local TargetPlayer = nil
+local LastHealthCheck = {}
+local LastAttackTime = 0
 
 local WidgetGui = Instance.new("ScreenGui")
 WidgetGui.Name = "WidgetGui"
 WidgetGui.ResetOnSpawn = false
 WidgetGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-WidgetGui.Enabled = false -- Изначально скрыто
+WidgetGui.Enabled = false
 
 local WidgetFrame = Instance.new("Frame")
-WidgetFrame.Size = UDim2.new(0, 180, 0, 0) -- Высота 0, будет расти сама
-WidgetFrame.AutomaticSize = Enum.AutomaticSize.Y -- АВТО-ВЫСОТА
+WidgetFrame.Size = UDim2.new(0, 180, 0, 0)
+WidgetFrame.AutomaticSize = Enum.AutomaticSize.Y
 WidgetFrame.Position = UDim2.new(0, 20, 0.4, 0)
 WidgetFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 WidgetFrame.BorderSizePixel = 0
 WidgetFrame.Parent = WidgetGui
 Instance.new("UICorner", WidgetFrame).CornerRadius = UDim.new(0, 6)
 
+local stroke = Instance.new("UIStroke", WidgetFrame)
+stroke.Color = Color3.fromRGB(50, 50, 50)
+stroke.Thickness = 1
+
+local NameText = Instance.new("TextLabel")
+NameText.Size = UDim2.new(1, -10, 0, 30)
+NameText.Position = UDim2.new(0, 5, 0, 5)
+NameText.BackgroundTransparency = 1
+NameText.TextXAlignment = Enum.TextXAlignment.Center
+NameText.Font = Enum.Font.GothamBold
+NameText.TextSize = 14
+NameText.TextColor3 = Color3.fromRGB(240, 240, 240)
+NameText.Text = "Name"
+NameText.Parent = WidgetFrame
+
+local divider = Instance.new("Frame")
+divider.Size = UDim2.new(1, 0, 0, 2)
+divider.Position = UDim2.new(0, 0, 0, 35)
+divider.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+divider.BorderSizePixel = 0
+divider.Parent = WidgetFrame
+
+local WidgetText = Instance.new("TextLabel")
+WidgetText.Size = UDim2.new(1, -20, 0, 0)
+WidgetText.AutomaticSize = Enum.AutomaticSize.Y
+WidgetText.Position = UDim2.new(0, 10, 0, 42)
+WidgetText.BackgroundTransparency = 1
+WidgetText.TextXAlignment = Enum.TextXAlignment.Left
+WidgetText.TextYAlignment = Enum.TextYAlignment.Top
+WidgetText.Font = Enum.Font.Gotham
+WidgetText.TextSize = 14
+WidgetText.TextColor3 = Color3.fromRGB(200, 200, 210)
+WidgetText.RichText = true
+WidgetText.Text = ""
+WidgetText.Parent = WidgetFrame
+
+local padding = Instance.new("Frame")
+padding.Size = UDim2.new(1, 0, 0, 8)
+padding.Position = UDim2.new(0, 0, 1, 0)
+padding.BackgroundTransparency = 1
+padding.Parent = WidgetFrame
+
+-- Перетаскивание окна виджетов
+local dragging = false
+local dragStart = nil
+local startPos = nil
+local dragConnection = nil
+
+WidgetFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = WidgetFrame.Position
+        if dragConnection then dragConnection:Disconnect() end
+        dragConnection = UserInputService.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                local newX = startPos.X.Offset + delta.X
+                local newY = startPos.Y.Offset + delta.Y
+                WidgetFrame.Position = UDim2.new(0, newX, 0, newY)
+                if Options.WidgetPosX then Options.WidgetPosX:SetValue(math.clamp(newX, 0, 2000)) end
+                if Options.WidgetPosY then Options.WidgetPosY:SetValue(math.clamp(newY, 0, 2000)) end
+            end
+        end)
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+        if dragConnection then
+            dragConnection:Disconnect()
+            dragConnection = nil
+        end
+    end
+end)
+
 -- ============================================================
--- ОКНО СПИСКА БИНДОВ (ОТДЕЛЬНЫЙ GUI)
+-- ОКНО СПИСКА БИНДОВ
 -- ============================================================
 local BindGui = Instance.new("ScreenGui")
 BindGui.Name = "BindGui"
 BindGui.ResetOnSpawn = false
 BindGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-BindGui.Enabled = true -- Всегда включен
+BindGui.Enabled = true
 
 local BindListFrame = Instance.new("Frame")
 BindListFrame.Size = UDim2.new(0, 180, 0, 0)
 BindListFrame.AutomaticSize = Enum.AutomaticSize.Y
-BindListFrame.Position = UDim2.new(0, 210, 0.4, 0) -- Справа от виджетов
+BindListFrame.Position = UDim2.new(0, 210, 0.4, 0)
 BindListFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
 BindListFrame.BorderSizePixel = 0
-BindListFrame.Visible = false -- Скрыт, пока не нажмем тумблер
-BindListFrame.Parent = BindGui -- <-- ПРИВЯЗЫВАЕМ К НОВОМУ GUI
+BindListFrame.Visible = false
+BindListFrame.Parent = BindGui
 Instance.new("UICorner", BindListFrame).CornerRadius = UDim.new(0, 6)
 
 local strokeBind = Instance.new("UIStroke", BindListFrame)
@@ -106,9 +313,9 @@ dividerBind.BorderSizePixel = 0
 dividerBind.Parent = BindListFrame
 
 local BindText = Instance.new("TextLabel")
-BindText.Size = UDim2.new(1, -20, 0, 0) -- Отступ по 10 пикселей с каждой стороны
+BindText.Size = UDim2.new(1, -20, 0, 0)
 BindText.AutomaticSize = Enum.AutomaticSize.Y
-BindText.Position = UDim2.new(0, 10, 0, 42)
+BindText.Position = UDim2.new(0, 0, 0, 42)
 BindText.BackgroundTransparency = 1
 BindText.TextXAlignment = Enum.TextXAlignment.Left
 BindText.TextYAlignment = Enum.TextYAlignment.Top
@@ -119,7 +326,13 @@ BindText.RichText = true
 BindText.Text = ""
 BindText.Parent = BindListFrame
 
--- Перетаскивание
+local bindPadding = Instance.new("UIPadding")
+bindPadding.PaddingBottom = UDim.new(0, 15)
+bindPadding.PaddingLeft = UDim.new(0, 10)
+bindPadding.PaddingRight = UDim.new(0, 10)
+bindPadding.Parent = BindListFrame
+
+-- Перетаскивание окна биндов
 local draggingBind = false
 local dragStartBind = nil
 local startPosBind = nil
@@ -131,16 +344,20 @@ BindListFrame.InputBegan:Connect(function(input)
         dragStartBind = input.Position
         startPosBind = BindListFrame.Position
         if dragConnectionBind then dragConnectionBind:Disconnect() end
-        dragConnectionBind = game:GetService("UserInputService").InputChanged:Connect(function(input)
+        dragConnectionBind = UserInputService.InputChanged:Connect(function(input)
             if draggingBind and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local delta = input.Position - dragStartBind
-                BindListFrame.Position = UDim2.new(startPosBind.X.Scale, startPosBind.X.Offset + delta.X, startPosBind.Y.Scale, startPosBind.Y.Offset + delta.Y)
+                local newX = startPosBind.X.Offset + delta.X
+                local newY = startPosBind.Y.Offset + delta.Y
+                BindListFrame.Position = UDim2.new(0, newX, 0, newY)
+                if Options.BindPosX then Options.BindPosX:SetValue(math.clamp(newX, 0, 2000)) end
+                if Options.BindPosY then Options.BindPosY:SetValue(math.clamp(newY, 0, 2000)) end
             end
         end)
     end
 end)
 
-game:GetService("UserInputService").InputEnded:Connect(function(input)
+UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
         draggingBind = false
         if dragConnectionBind then
@@ -150,89 +367,104 @@ game:GetService("UserInputService").InputEnded:Connect(function(input)
     end
 end)
 
-local stroke = Instance.new("UIStroke", WidgetFrame)
-stroke.Color = Color3.fromRGB(50, 50, 50)
-stroke.Thickness = 1
+-- Применяем сохраненные позиции при старте
+task.delay(1, function()
+    if Options.BindPosX and Options.BindPosY then
+        BindListFrame.Position = UDim2.new(0, Options.BindPosX.Value, 0, Options.BindPosY.Value)
+    end
+    if Options.WidgetPosX and Options.WidgetPosY then
+        WidgetFrame.Position = UDim2.new(0, Options.WidgetPosX.Value, 0, Options.WidgetPosY.Value)
+    end
+end)
 
--- Верхняя часть с ником (фиксированная высота)
-local NameText = Instance.new("TextLabel")
-NameText.Size = UDim2.new(1, -10, 0, 30)
-NameText.Position = UDim2.new(0, 5, 0, 5)
-NameText.BackgroundTransparency = 1
-NameText.TextXAlignment = Enum.TextXAlignment.Center
-NameText.Font = Enum.Font.GothamBold
-NameText.TextSize = 14
-NameText.TextColor3 = Color3.fromRGB(240, 240, 240)
-NameText.Text = "Name"
-NameText.Parent = WidgetFrame
+-- ============================================================
+-- ОКНО ОТЛАДКИ (DEBUG)
+-- ============================================================
+local DebugGui = Instance.new("ScreenGui")
+DebugGui.Name = "DebugGui"
+DebugGui.ResetOnSpawn = false
+DebugGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+DebugGui.Enabled = true
 
--- Разделитель
-local divider = Instance.new("Frame")
-divider.Size = UDim2.new(1, 0, 0, 2)
-divider.Position = UDim2.new(0, 0, 0, 35)
-divider.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
-divider.BorderSizePixel = 0
-divider.Parent = WidgetFrame
+local DebugFrame = Instance.new("Frame")
+DebugFrame.Size = UDim2.new(0, 200, 0, 0)
+DebugFrame.AutomaticSize = Enum.AutomaticSize.Y
+DebugFrame.Position = UDim2.new(0, 210, 0.6, 0)
+DebugFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+DebugFrame.BorderSizePixel = 0
+DebugFrame.Visible = false
+DebugFrame.Parent = DebugGui
+Instance.new("UICorner", DebugFrame).CornerRadius = UDim.new(0, 6)
 
--- Контейнер для виджетов (тоже авто-высота)
-local WidgetText = Instance.new("TextLabel")
-WidgetText.Size = UDim2.new(1, -20, 0, 0) -- Высота 0, растет сама
-WidgetText.AutomaticSize = Enum.AutomaticSize.Y
-WidgetText.Position = UDim2.new(0, 10, 0, 42)
-WidgetText.BackgroundTransparency = 1
-WidgetText.TextXAlignment = Enum.TextXAlignment.Left
-WidgetText.TextYAlignment = Enum.TextYAlignment.Top
-WidgetText.Font = Enum.Font.Gotham
-WidgetText.TextSize = 14
-WidgetText.TextColor3 = Color3.fromRGB(200, 200, 210)
-WidgetText.RichText = true
-WidgetText.Text = ""
-WidgetText.Parent = WidgetFrame
+local strokeDbg = Instance.new("UIStroke", DebugFrame)
+strokeDbg.Color = Color3.fromRGB(50, 50, 50)
+strokeDbg.Thickness = 1
 
--- Небольшой отступ внизу окна (чтобы текст не прилипал к краю)
-local padding = Instance.new("Frame")
-padding.Size = UDim2.new(1, 0, 0, 8) -- Отступ 8 пикселей внизу
-padding.Position = UDim2.new(0, 0, 1, 0) -- Привязка к низу
-padding.BackgroundTransparency = 1
-padding.Parent = WidgetFrame
+local DebugTitle = Instance.new("TextLabel")
+DebugTitle.Size = UDim2.new(1, -10, 0, 30)
+DebugTitle.Position = UDim2.new(0, 5, 0, 5)
+DebugTitle.BackgroundTransparency = 1
+DebugTitle.TextXAlignment = Enum.TextXAlignment.Center
+DebugTitle.Font = Enum.Font.GothamBold
+DebugTitle.TextSize = 14
+DebugTitle.TextColor3 = Color3.fromRGB(240, 240, 240)
+DebugTitle.Text = "Отладка (Debug)"
+DebugTitle.Parent = DebugFrame
 
--- Логика перетаскивания (Drag)
-local dragging = false
-local dragStart = nil
-local startPos = nil
-local dragConnection = nil
+local dividerDbg = Instance.new("Frame")
+dividerDbg.Size = UDim2.new(1, 0, 0, 2)
+dividerDbg.Position = UDim2.new(0, 0, 0, 35)
+dividerDbg.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+dividerDbg.BorderSizePixel = 0
+dividerDbg.Parent = DebugFrame
 
-WidgetFrame.InputBegan:Connect(function(input)
+local DebugText = Instance.new("TextLabel")
+DebugText.Size = UDim2.new(1, -20, 0, 0)
+DebugText.AutomaticSize = Enum.AutomaticSize.Y
+DebugText.Position = UDim2.new(0, 0, 0, 42)
+DebugText.BackgroundTransparency = 1
+DebugText.TextXAlignment = Enum.TextXAlignment.Left
+DebugText.TextYAlignment = Enum.TextYAlignment.Top
+DebugText.Font = Enum.Font.Gotham
+DebugText.TextSize = 13
+DebugText.TextColor3 = Color3.fromRGB(200, 200, 210)
+DebugText.RichText = true
+DebugText.Text = ""
+DebugText.Parent = DebugFrame
+
+local debugPadding = Instance.new("UIPadding")
+debugPadding.PaddingBottom = UDim.new(0, 15)
+debugPadding.PaddingLeft = UDim.new(0, 10)
+debugPadding.PaddingRight = UDim.new(0, 10)
+debugPadding.Parent = DebugFrame
+
+-- Перетаскивание окна отладки
+local draggingDbg = false
+local dragStartDbg = nil
+local startPosDbg = nil
+local dragConnectionDbg = nil
+
+DebugFrame.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPos = WidgetFrame.Position
-        
-        -- Подключаем движение только когда зажали кнопку
-        if dragConnection then dragConnection:Disconnect() end
-        dragConnection = game:GetService("UserInputService").InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local delta = input.Position - dragStart
-                local newX = startPos.X.Offset + delta.X
-                local newY = startPos.Y.Offset + delta.Y
-                
-                WidgetFrame.Position = UDim2.new(0, newX, 0, newY)
-                
-                -- Записываем в слайдеры для конфига
-                if Options.WidgetPosX then Options.WidgetPosX:SetValue(math.clamp(newX, 0, 2000)) end
-                if Options.WidgetPosY then Options.WidgetPosY:SetValue(math.clamp(newY, 0, 2000)) end
+        draggingDbg = true
+        dragStartDbg = input.Position
+        startPosDbg = DebugFrame.Position
+        if dragConnectionDbg then dragConnectionDbg:Disconnect() end
+        dragConnectionDbg = UserInputService.InputChanged:Connect(function(input)
+            if draggingDbg and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStartDbg
+                DebugFrame.Position = UDim2.new(startPosDbg.X.Scale, startPosDbg.X.Offset + delta.X, startPosDbg.Y.Scale, startPosDbg.Y.Offset + delta.Y)
             end
         end)
     end
 end)
 
--- Отпускание мыши (работает даже если курсор ушел за пределы окна)
-game:GetService("UserInputService").InputEnded:Connect(function(input)
+UserInputService.InputEnded:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = false
-        if dragConnection then
-            dragConnection:Disconnect()
-            dragConnection = nil
+        draggingDbg = false
+        if dragConnectionDbg then
+            dragConnectionDbg:Disconnect()
+            dragConnectionDbg = nil
         end
     end
 end)
@@ -258,12 +490,11 @@ local Tabs = {
 -- ВКЛАДКА MAIN (VISUALS)
 -- ============================================================
 local VisualsGroup = Tabs.Main:AddGroupbox({
-    Side = "Left", -- Левый блок
+    Side = "Left",
     Name = "Visuals",
     IconName = "eye"
 })
 
--- Тумблер Включить ESP
 VisualsGroup:AddToggle("EnableESP", {
     Text = "Включить ESP",
     Default = false,
@@ -272,7 +503,6 @@ VisualsGroup:AddToggle("EnableESP", {
     end
 })
 
--- Режим ESP
 VisualsGroup:AddDropdown("ESPModeDropdown", {
     Text = "Режим ESP",
     Values = { "ALWAYS", "SNIPER" },
@@ -280,7 +510,6 @@ VisualsGroup:AddDropdown("ESPModeDropdown", {
     Callback = function(val) Settings.ESPMode = val end
 })
 
--- Тумблер включения виджетов
 VisualsGroup:AddToggle("EnableWidgets", {
     Text = "Включить Виджеты",
     Default = false,
@@ -292,13 +521,11 @@ VisualsGroup:AddToggle("EnableWidgets", {
     end
 })
 
--- Бинд для виджетов (вешаем на Label, а не на тумблер)
 VisualsGroup:AddLabel("Бинд Виджета"):AddKeyPicker("WidgetBind", {
     Default = "V",
     Mode = "Press",
     Text = "Бинд Виджета",
     Callback = function()
-        -- Ищем игрока в центре экрана (в твоем FOV)
         local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
         local closest, shortest = nil, Settings.FOV
         
@@ -316,16 +543,13 @@ VisualsGroup:AddLabel("Бинд Виджета"):AddKeyPicker("WidgetBind", {
             end
         end
         TargetPlayer = closest
-        if not TargetPlayer then
-            WidgetGui.Enabled = false -- Если нажали в воздух, выключаем
-        end
+        if not TargetPlayer then WidgetGui.Enabled = false end
     end
 })
 
--- Дропдаун для виджетов (пока пустой, но готовый)
 VisualsGroup:AddDropdown("WidgetsList", {
     Text = "Виджеты",
-    Values = { "HP", "Evade", "Death Counter", "Iframe", "Character", "Ulted", "Ultimate" },
+    Values = { "HP", "Evade", "Death Counter", "Iframe", "Character", "Ulted", "Ultimate", "SkillCD",  "Kills", "Ping", "Streak" },
     Default = {},
     Multi = true,
     Callback = function(val) end
@@ -337,7 +561,6 @@ VisualsGroup:AddToggle("ReturnAfterDeath", {
     Callback = function(state) end
 })
 
--- Скрытые слайдеры для сохранения позиции окна (они не видны в меню)
 VisualsGroup:AddSlider("WidgetPosX", {
     Text = "", Default = 20, Min = 0, Max = 2000, Rounding = 0, Visible = false,
     Callback = function(val) WidgetFrame.Position = UDim2.new(0, val, 0, WidgetFrame.Position.Y.Offset) end
@@ -348,103 +571,71 @@ VisualsGroup:AddSlider("WidgetPosY", {
     Callback = function(val) WidgetFrame.Position = UDim2.new(0, WidgetFrame.Position.X.Offset, 0, val) end
 })
 
--- Применяем сохраненную позицию при старте
-task.delay(1, function()
-    if Options.WidgetPosX and Options.WidgetPosY then
-        WidgetFrame.Position = UDim2.new(0, Options.WidgetPosX.Value, 0, Options.WidgetPosY.Value)
-    end
-end)
+VisualsGroup:AddToggle("AutoTargetToggle", {
+    Text = "Нынешний Статус ПВП",
+    Default = false,
+    Callback = function(state) Settings.AutoTargetEnabled = state end
+})
 
 VisualsGroup:AddToggle("ShowBindsList", {
     Text = "Список активных биндов",
     Default = false,
     Callback = function(state)
-        BindListFrame.Visible = state -- Показываем/скрываем окно
+        BindListFrame.Visible = state
     end
 })
 
+VisualsGroup:AddSlider("BindPosX", {
+    Text = "", Default = 210, Min = 0, Max = 2000, Rounding = 0, Visible = false,
+    Callback = function(val) BindListFrame.Position = UDim2.new(0, val, 0, BindListFrame.Position.Y.Offset) end
+})
+
+VisualsGroup:AddSlider("BindPosY", {
+    Text = "", Default = 500, Min = 0, Max = 2000, Rounding = 0, Visible = false,
+    Callback = function(val) BindListFrame.Position = UDim2.new(0, BindListFrame.Position.X.Offset, 0, val) end
+})
+
 -- ============================================================
--- ПЕРЕМЕННЫЕ (НАСТАВНИК)
+-- СКАНЕРЫ СОСТОЯНИЯ
 -- ============================================================
--- Создаем сканер, который работает в фоне независимо от всего
 task.spawn(function()
     while running do
-        task.wait(0.1) -- Сканируем 10 раз в секунду, чтобы не грузить ПК
-        
+        task.wait(0.1)
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer and player.Character then
                 local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
-                
                 if humanoid then
-                    -- Инициализируем игрока в таблице, если его там нет
-                    if not GlobalStates[player] then
-                        GlobalStates[player] = {}
-                    end
+                    if not GlobalStates[player] then GlobalStates[player] = {} end
                     
-                    -- Переменная ХП: записываем текущее здоровье в Наставника
-                    GlobalStates[player].Health = humanoid.Health
+                    if not GlobalStates[player].SpawnTime then
+                        GlobalStates[player].SpawnTime = tick()
+                    elseif tick() - GlobalStates[player].SpawnTime < 3 then
+                        -- Ждем 3 секунды после спавна
+                    else
+                        GlobalStates[player].Health = humanoid.Health
+                    end
                 end
             end
         end
     end
 end)
 
--- Сканер Дез Каунтера (Сайтама)
+-- Сканер Дез Каунтера (прямое считывание объекта)
 task.spawn(function()
     while running do
         task.wait(0.1)
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer and player.Character then
-                local char = player.Character
-                local humanoid = char:FindFirstChildOfClass("Humanoid")
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                local state = GlobalStates[player]
                 
-                if humanoid then
-                    -- Жесткая инициализация всех полей при первом заходе или респавне
-                    if not GlobalStates[player] then
-                        GlobalStates[player] = {}
-                    end
-                    local state = GlobalStates[player]
-                    
-                    -- Если поля нет, создаем его
-                    if state.CheckTimer == nil then state.CheckTimer = 0 end
-                    if state.IsCounter == nil then state.IsCounter = false end
-                    if state.WasUlting == nil then state.WasUlting = false end
-
-                    local isBald = char:GetAttribute("Character") == "Bald"
-                    local isUlting = isBald and (char:GetAttribute("Ulted") == true)
-
-                    if isBald then
-                        -- 1. Если он в ульте, запоминаем это
-                        if isUlting then
-                            state.WasUlting = true
-                            state.IsCounter = false
-                            state.CheckTimer = 0
-                        
-                        -- 2. Если ульта только что закончилась
-                        elseif state.WasUlting and not state.IsCounter then
-                            state.CheckTimer = 1.0 -- Ждем 1 секунду!
-                            state.WasUlting = false
-                        end
-
-                        -- 3. Проверяем скорость через 1 сек
-                        if state.CheckTimer > 0 then
-                            state.CheckTimer = state.CheckTimer - 0.1
-                            if state.CheckTimer <= 0 then
-                                if humanoid.WalkSpeed > 0 then
-                                    state.IsCounter = true
-                                    state.CounterEndTime = tick() + 12.5
-                                end
-                            end
-                        end
-
-                        -- 4. Снимаем каунтер по таймеру
-                        if state.IsCounter and tick() >= (state.CounterEndTime or 0) then
-                            state.IsCounter = false
-                        end
-                    else
-                        state.IsCounter = false
-                        state.WasUlting = false
-                    end
+                local counterObj = player.Character:FindFirstChild("Counter")
+                local hasCounter = (counterObj ~= nil)
+                
+                if hasCounter and not state.IsCounter then
+                    state.IsCounter = true
+                elseif not hasCounter and state.IsCounter then
+                    state.IsCounter = false
                 end
             end
         end
@@ -459,8 +650,6 @@ task.spawn(function()
             if player ~= LocalPlayer and player.Character then
                 local char = player.Character
                 if not GlobalStates[player] then GlobalStates[player] = {} end
-                
-                -- Проверяем наличие ForceField в персонаже
                 GlobalStates[player].IsIframe = (char:FindFirstChildOfClass("ForceField") ~= nil)
             end
         end
@@ -479,29 +668,24 @@ task.spawn(function()
                 local humanoid = char:FindFirstChildOfClass("Humanoid")
 
                 if humanoid and humanoid.Health <= 0 then
-                    -- Если умер, сбрасываем всё
                     state.EvadeTime = 0
                     state.OldEvade = 1
                 else
                     local justEvaded = char:GetAttribute("JustEvasived")
                     
-                    -- Если атрибута нет, значит эвейд готов, ставим заглушку 1
                     if not justEvaded then
                         state.OldEvade = 1
                         state.EvadeEndTime = 0
                     else
-                        -- Если атрибут есть, но мы видим его в первый раз
                         if not state.OldEvade then
                             state.OldEvade = justEvaded
-                            state.EvadeEndTime = 0 -- При заходе не запускаем, просто запоминаем
-                        -- Если число ИЗМЕНИЛОСЬ (игрок нажал кнопку)
+                            state.EvadeEndTime = 0
                         elseif state.OldEvade ~= justEvaded then
                             state.OldEvade = justEvaded
-                            state.EvadeEndTime = tick() + 30 -- Запускаем таймер 30 секунд
+                            state.EvadeEndTime = tick() + 30
                         end
                     end
 
-                    -- Считаем, сколько секунд осталось (для виджета)
                     if state.EvadeEndTime and state.EvadeEndTime > tick() then
                         state.EvadeTime = math.ceil(state.EvadeEndTime - tick())
                     else
@@ -513,7 +697,7 @@ task.spawn(function()
     end
 end)
 
--- Сканер Персонажа (Character)
+-- Сканер Персонажа
 task.spawn(function()
     while running do
         task.wait(0.5)
@@ -539,15 +723,26 @@ task.spawn(function()
     end
 end)
 
--- Сканер Ulted (галочка)
+-- Сканер Ulted (галочка) + СБРОС КД ПРИ СМЕНЕ УЛЬТЫ
 task.spawn(function()
     while running do
         task.wait(0.1)
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer and player.Character then
                 if not GlobalStates[player] then GlobalStates[player] = {} end
-                -- Смотрим атрибут Ulted у персонажа
-                GlobalStates[player].Ulted = (player.Character:GetAttribute("Ulted") == true)
+                local state = GlobalStates[player]
+                
+                local isUlting = (player.Character:GetAttribute("Ulted") == true)
+                
+                -- Если состояние ульты ИЗМЕНИЛОСЬ (включилась или выключилась)
+                if state.Ulted ~= isUlting then
+                    -- Сбрасываем все КД, так как скиллы поменялись
+                    state.Cooldowns = {}
+                    -- Можно добавить принт для дебага, чтобы видеть, что сброс работает
+                end
+                
+                -- Записываем новое состояние
+                state.Ulted = isUlting
             end
         end
     end
@@ -560,10 +755,9 @@ task.spawn(function()
         for _, player in ipairs(Players:GetPlayers()) do
             if player ~= LocalPlayer then
                 if not GlobalStates[player] then GlobalStates[player] = {} end
-                -- Смотрим атрибут Ultimate в самом Player
                 local ultValue = player:GetAttribute("Ultimate")
                 if ultValue then
-                    GlobalStates[player].Ultimate = math.floor(ultValue + 0.5) -- Округление до целых
+                    GlobalStates[player].Ultimate = math.floor(ultValue + 0.5)
                 else
                     GlobalStates[player].Ultimate = 0
                 end
@@ -571,6 +765,258 @@ task.spawn(function()
         end
     end
 end)
+
+-- Сканер Статистики (Kills, Ping, Streak)
+task.spawn(function()
+    while running do
+        task.wait(0.2) -- Читаем раз в 0.2 сек, чтобы не нагружать
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer then
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                local state = GlobalStates[player]
+                
+                -- Ищем Kills сначала в leaderstats, а если там нет — прямо в Player
+                local killsObj = player:FindFirstChild("Kills")
+                local totalKillsObj = player:FindFirstChild("Total Kills")
+                
+                local leaderstats = player:FindFirstChild("leaderstats")
+                if leaderstats then
+                    if not killsObj then killsObj = leaderstats:FindFirstChild("Kills") end
+                    if not totalKillsObj then totalKillsObj = leaderstats:FindFirstChild("Total Kills") end
+                end
+
+                -- Записываем, если нашли
+                if killsObj and killsObj:IsA("IntValue") then state.Kills = tostring(killsObj.Value) end
+                if totalKillsObj and totalKillsObj:IsA("IntValue") then state.TotalKills = tostring(totalKillsObj.Value) end
+
+                -- 2. Ping
+                local ping = player:GetAttribute("Ping")
+                if ping then
+                    state.Ping = math.floor(ping)
+                else
+                    state.Ping = 0
+                end
+                
+                -- 3. Streak (CurrentStreak)
+                if player.Character then
+                    local streak = player.Character:GetAttribute("CurrentStreak")
+                    -- Если nil, значит 0 (как ты и просил)
+                    if streak then
+                        state.Streak = math.floor(streak)
+                    else
+                        state.Streak = 0
+                    end
+                else
+                    state.Streak = 0
+                end
+            end
+        end
+    end
+end)
+
+-- Сканер Авто-Цели (Auto-Target)
+task.spawn(function()
+    while running do
+        task.wait(0.05) -- Проверяем 20 раз в секунду
+        
+        if Settings.AutoTargetEnabled then
+            local myChar = LocalPlayer.Character
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            
+            -- Если мы живы и недавно нажимали кнопку атаки (в течение 1 секунды)
+            if myRoot and (tick() - LastAttackTime < 1) then
+                for _, player in ipairs(Players:GetPlayers()) do
+                    if player ~= LocalPlayer and player.Character then
+                        local hisRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                        local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                        
+                        if hisRoot and humanoid and humanoid.Health > 0 then
+                            local dist = (myRoot.Position - hisRoot.Position).Magnitude
+                            
+                            -- Если он в радиусе 5 студентов
+                            if dist <= Settings.AutoTargetDistance then
+                                -- Если мы еще не запомнили его ХП, запоминаем
+                                if not LastHealthCheck[player] then
+                                    LastHealthCheck[player] = humanoid.Health
+                                else
+                                    -- Если ХП упало => мы его ударили!
+                                    if humanoid.Health < LastHealthCheck[player] - 0.1 then
+                                        if TargetPlayer ~= player then
+                                            TargetPlayer = player
+                                        end
+                                    end
+                                    -- Обновляем ХП, чтобы в следующий раз сравнивать с новым значением
+                                    LastHealthCheck[player] = humanoid.Health
+                                end
+                            end
+                        end
+                    end
+                end
+            else
+                -- Если мы НЕ бьем, обновляем здоровье всех врагов, чтобы к моменту удара данные были актуальными
+                for _, player in ipairs(Players:GetPlayers()) do
+                    if player ~= LocalPlayer and player.Character then
+                        local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                        if humanoid then
+                            LastHealthCheck[player] = humanoid.Health
+                        end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- Сканер Plasma Cannon (Флаг каста)
+local PlasmaCasting = {}
+
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local char = player.Character
+                
+                -- Если у него висит Freeze И он в списке кастующих, значит он кастует пушку
+                local freeze = char:FindFirstChild("Freeze")
+                
+                -- Если Freeze пропал, значит он выстрелил или прервал каст — убираем флаг
+                if not freeze then
+                    PlasmaCasting[player] = nil
+                end
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- ВКЛАДКА IMPERIAL CHILD
+-- ============================================================
+local ImperialGroup = Tabs.Main:AddGroupbox({
+    Side = "Left",
+    Name = "ImperialChild",
+    IconName = "crosshair"
+})
+
+ImperialGroup:AddToggle("PlasmaRangeToggle", {
+    Text = "Дальность Плазмы",
+    Default = false,
+    Callback = function(state) Settings.PlasmaEnabled = state end
+})
+
+-- ============================================================
+-- ВКЛАДКА MAIN (ЭМОЦИИ)
+-- ============================================================
+local MainGroup = Tabs.Main:AddGroupbox({
+    Side = "Right",
+    Name = "Main",
+    IconName = "star"
+})
+
+local EmoteL_Track = nil
+local EmoteL_Connections = {}
+local SavedWalkSpeed = 16 
+local EmoteL_Active = false -- Флаг, что эмоция сейчас играет
+
+MainGroup:AddButton({
+    Text = "L",
+    DoubleClick = false,
+    Func = function()
+        local char = LocalPlayer.Character
+        if not char then return end
+        local humanoid = char:FindFirstChild("Humanoid")
+        local animator = humanoid and humanoid:FindFirstChild("Animator")
+        if not humanoid or not animator then return end
+
+        -- Если эмоция уже играет, выключаем её
+        if EmoteL_Active then
+            EmoteL_Active = false
+            if EmoteL_Track then EmoteL_Track:Stop() end
+            EmoteL_Track = nil
+            humanoid.WalkSpeed = SavedWalkSpeed
+            
+            for _, conn in pairs(EmoteL_Connections) do
+                if conn then conn:Disconnect() end
+            end
+            EmoteL_Connections = {}
+            return
+        end
+
+        -- Запускаем эмоцию
+        local anim = Instance.new("Animation")
+        anim.AnimationId = "rbxassetid://18231574269"
+
+        local ok, track = pcall(function()
+            local t = animator:LoadAnimation(anim)
+            t.Looped = true
+            t.Priority = Enum.AnimationPriority.Action4
+            t:Play()
+            return t
+        end)
+
+        if ok then
+            EmoteL_Active = true
+            EmoteL_Track = track
+            SavedWalkSpeed = humanoid.WalkSpeed 
+            humanoid.WalkSpeed = 5 -- Ставим скорость 3
+            
+
+            local function StopEmote(reason)
+                EmoteL_Active = false
+                if EmoteL_Track then
+                    EmoteL_Track:Stop()
+                    EmoteL_Track = nil
+                end
+                
+                if humanoid then
+                    humanoid.WalkSpeed = SavedWalkSpeed
+                end
+                
+                for _, conn in pairs(EmoteL_Connections) do
+                    if conn then conn:Disconnect() end
+                end
+                EmoteL_Connections = {}
+
+                print("🛑 Эмоция L прервана. Причина: " .. tostring(reason))
+
+            end
+
+            -- 1. УДЕРЖАНИЕ СКОРОСТИ (Каждый кадр)
+            table.insert(EmoteL_Connections, game:GetService("RunService").Heartbeat:Connect(function()
+                if EmoteL_Active and humanoid and humanoid.WalkSpeed ~= 5 then
+                    humanoid.WalkSpeed = 5
+                end
+            end))
+
+            -- 2. Прерывание при прыжке
+            table.insert(EmoteL_Connections, humanoid.Jumping:Connect(function()
+                StopEmote("прыжок")
+            end))
+            
+            -- 3. Прерывание при уроне (только если ХП УМЕНЬШИЛОСЬ)
+            local lastHealth = humanoid.Health
+            table.insert(EmoteL_Connections, humanoid.HealthChanged:Connect(function(newHealth)
+                if newHealth < lastHealth then 
+                    StopEmote("урон") 
+                end
+                lastHealth = newHealth
+            end))
+
+            -- 4. Прерывание при нажатии F (Блок) или M1 (Атака)
+            table.insert(EmoteL_Connections, game:GetService("UserInputService").InputBegan:Connect(function(input, gameProcessed)
+                if gameProcessed then return end
+                
+                if input.KeyCode == Enum.KeyCode.F then
+                    StopEmote("блок (F)")
+                elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+                    StopEmote("M1 (атака)")
+                end
+            end))
+        else
+            warn("❌ Ошибка загрузки анимации L.")
+        end
+    end
+})
 
 -- ============================================================
 -- ВКЛАДКА MAIN (ZOMBIEMAN)
@@ -581,22 +1027,17 @@ local ZombieGroup = Tabs.Main:AddGroupbox({
     IconName = "zap"
 })
 
--- Тумблер АвтоБота + Бинд
 ZombieGroup:AddToggle("AutoBotToggle", {
     Text = "Включить АвтоБота",
     Default = false,
     Callback = function(state)
         if state then
-            -- Запоминаем текущий FOV (который был до включения бота)
             Settings.SavedFOV = Settings.FOV
-            
-            -- Автоматически включаем Аимбот (чтобы он наводил)
             if not Toggles.AimbotToggle.Value then
                 Toggles.AimbotToggle:SetValue(true)
                 isAiming = true
             end
         else
-            -- При выключении возвращаем FOV и выключаем аимбот
             if Settings.SavedFOV then
                 Settings.FOV = Settings.SavedFOV
                 if Options.AimFOV then Options.AimFOV:SetValue(Settings.FOV) end
@@ -621,15 +1062,20 @@ ZombieGroup:AddToggle("AutoBotToggle", {
 
 ZombieGroup:AddDropdown("ChecksList", {
     Text = "Проверки",
-    Values = { "Check HP < 70" },
+    Values = { "Check HP < 70", "Check Iframe", "Check Death Counter", "Check Walls" },
     Default = {},
     Multi = true,
     Callback = function(val) end
 })
 
+ZombieGroup:AddSlider("BotDelay", {
+    Text = "Задержка выстрела (сек)",
+    Default = 2, Min = 1, Max = 5, Rounding = 1,
+    Callback = function(val) end
+})
+
 ZombieGroup:AddDivider()
 
--- Тумблер Аимбота + Бинд
 ZombieGroup:AddToggle("AimbotToggle", {
     Text = "Включить Аимбот",
     Default = false,
@@ -650,26 +1096,18 @@ ZombieGroup:AddToggle("AimbotToggle", {
     end
 })
 
--- Настройки Аимбота
 ZombieGroup:AddSlider("AimFOV", {
     Text = "FOV (Радиус)",
-    Default = Settings.FOV,
-    Min = 10,
-    Max = 1000,
-    Rounding = 0,
+    Default = Settings.FOV, Min = 10, Max = 1000, Rounding = 0,
     Callback = function(val) Settings.FOV = val end
 })
 
 ZombieGroup:AddSlider("AimSpeed", {
     Text = "Скорость наведения",
-    Default = Settings.AIM_SPEED,
-    Min = 0.05,
-    Max = 1,
-    Rounding = 2,
+    Default = Settings.AIM_SPEED, Min = 0.05, Max = 1, Rounding = 2,
     Callback = function(val) Settings.AIM_SPEED = val end
 })
 
--- FOV Vizualizer
 ZombieGroup:AddToggle("ShowFOVToggle", {
     Text = "Vizualize FOV",
     Default = false,
@@ -684,6 +1122,12 @@ ZombieGroup:AddLabel("Цвет FOV (OFF)"):AddColorPicker("FOVColorOff", {
 ZombieGroup:AddLabel("Цвет FOV (ON)"):AddColorPicker("FOVColorOn", {
     Default = Settings.FOVColorOn,
     Callback = function(val) Settings.FOVColorOn = val end
+})
+
+ZombieGroup:AddToggle("ShowUltTimer", {
+    Text = "Sniper Timer",
+    Default = false,
+    Callback = function(val) end
 })
 
 -- ============================================================
@@ -709,31 +1153,101 @@ SettingsGroup:AddButton({
         running = false
         isAiming = false
         currentTarget = nil
-        if mainConnection then pcall(function() mainConnection:Disconnect() end) end
-        if fovCircle then 
-            pcall(function() fovCircle.Visible = false; fovCircle:Remove() end) 
+        
+        -- 1. Отключаем ВСЕ подключения, которые создал скрипт
+        if AllConnections then
+            for _, conn in pairs(AllConnections) do
+                pcall(function() conn:Disconnect() end)
+            end
+            AllConnections = {}
         end
+
+        if mainConnection then pcall(function() mainConnection:Disconnect() end) end
+        
+        -- 2. Очищаем атрибуты аниматоров (чтобы при реинжекте подключиться заново)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player.Character then
+                local animator = player.Character:FindFirstChildOfClass("Animator") or (player.Character:FindFirstChild("Humanoid") and player.Character.Humanoid:FindFirstChildOfClass("Animator"))
+                if animator then pcall(function() animator:SetAttribute("ParserConnected", nil) end) end
+                
+                local mech = player.Character:FindFirstChild("Mech")
+                if mech and mech:FindFirstChild("AnimationController") then
+                    local mechAnim = mech.AnimationController:FindFirstChildOfClass("Animator")
+                    if mechAnim then pcall(function() mechAnim:SetAttribute("ParserConnected", nil) end) end
+                end
+            end
+        end
+
+        -- 3. Очищаем таблицы данных
+        GlobalStates = {} 
+        Highlights = {}
+
+                -- Очищаем ESP (ники и дезкаунтеры)
+                if _G.NameTexts then
+                    for plr, text in pairs(_G.NameTexts) do
+                        if text then text:Destroy() end
+                    end
+                    _G.NameTexts = {}
+                end
+                if _G.CounterTexts then
+                    for plr, text in pairs(_G.CounterTexts) do
+                        if text then text:Destroy() end
+                    end
+                    _G.CounterTexts = {}
+                end
+                if Highlights then
+                    for plr, hl in pairs(Highlights) do
+                        if hl then hl:Destroy() end
+                    end
+                    Highlights = {}
+                end
+
+        -- 4. Удаляем интерфейсы
+        if fovCircle then pcall(function() fovCircle.Visible = false; fovCircle:Remove() end) end
+        if ultTimerLine then pcall(function() ultTimerLine.Visible = false; ultTimerLine:Remove() end) end
+        if sniperTimerLine then pcall(function() sniperTimerLine.Visible = false; sniperTimerLine:Remove() end) end
+        
         if WidgetGui then pcall(function() WidgetGui:Destroy() end) end
         if BindGui then pcall(function() BindGui:Destroy() end) end
+        if DebugGui then pcall(function() DebugGui:Destroy() end) end
+
+                -- Удаляем линию Plasma Cannon
+                if PlasmaQuads then
+                    for _, tri in ipairs(PlasmaQuads) do
+                        pcall(function() tri.Visible = false; tri:Remove() end)
+                    end
+                    PlasmaQuads = {} -- Очищаем таблицу
+                end
+        
         pcall(function() Library:Unload() end)
-        print("[БАЗА] Скрипт выгружен.")
     end,
     Tooltip = "Полностью выгружает скрипт"
 })
 
+SettingsGroup:AddToggle("DebugMode", {
+    Text = "Отладка (Debug)",
+    Default = false,
+    Callback = function(state)
+        DebugFrame.Visible = state
+    end
+})
+
 -- ============================================================
--- КОНФИГИ (СОХРАНЕНИЕ ВСЕГО)
+-- КОНФИГИ
 -- ============================================================
 ThemeManager:SetLibrary(Library)
 SaveManager:SetLibrary(Library)
 SaveManager:IgnoreThemeSettings()
-SaveManager:SetIgnoreIndexes({}) -- Разрешаем сохранять ВСЁ (включая бинды)
-SaveManager.ConfigFlags = { Keybinds = true } -- Принудительно сохраняем бинды
+SaveManager:SetIgnoreIndexes({})
+SaveManager.ConfigFlags = { Keybinds = true }
 SaveManager:SetFolder("MellstroyHub")
 SaveManager:BuildConfigSection(Tabs.Settings)
 ThemeManager:ApplyToTab(Tabs.Settings)
 SaveManager:LoadAutoloadConfig()
 
+-- ============================================================
+-- ESP
+-- ============================================================
 local function CreateESP(player, character)
     if player == LocalPlayer then return end
     if Highlights[player] then Highlights[player]:Destroy() end
@@ -748,25 +1262,22 @@ local function CreateESP(player, character)
     highlight.Parent = character
     Highlights[player] = highlight
 
-    -- Создаем единый BillboardGui для текста
     local billboard = Instance.new("BillboardGui")
     billboard.Name = "PlayerText"
     billboard.Adornee = character:FindFirstChild("Head") or character
-    billboard.Size = UDim2.new(0, 200, 0, 40) -- Уменьшили высоту до 40
-    billboard.StudsOffset = Vector3.new(0, 2.8, 0) -- Чуть выше макушки
+    billboard.Size = UDim2.new(0, 200, 0, 40)
+    billboard.StudsOffset = Vector3.new(0, 2.8, 0)
     billboard.AlwaysOnTop = true
     billboard.Enabled = false
     billboard.Parent = character
 
-    -- Выравниваем по центру (текст будет расти вниз от центра)
     local layout = Instance.new("UIListLayout")
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
-    layout.VerticalAlignment = Enum.VerticalAlignment.Center -- ТЕПЕРЬ ЦЕНТР, А НЕ BOTTOM
+    layout.VerticalAlignment = Enum.VerticalAlignment.Center
     layout.Padding = UDim.new(0, 2)
     layout.Parent = billboard
 
-    -- 1. Ник (Первый сверху)
     local nameLabel = Instance.new("TextLabel")
     nameLabel.Name = "NameLabel"
     nameLabel.Size = UDim2.new(1, 0, 0, 16)
@@ -779,67 +1290,220 @@ local function CreateESP(player, character)
     nameLabel.TextStrokeTransparency = 0
     nameLabel.Parent = billboard
 
-    -- 2. Дез Каунтер (Второй, ПОД ником)
     local counterLabel = Instance.new("TextLabel")
     counterLabel.Name = "CounterLabel"
     counterLabel.Size = UDim2.new(1, 0, 0, 16)
     counterLabel.LayoutOrder = 2
     counterLabel.BackgroundTransparency = 1
     counterLabel.Text = "Death Counter"
-    counterLabel.TextColor3 = Color3.fromRGB(255, 165, 0) -- Оранжевый
+    counterLabel.TextColor3 = Color3.fromRGB(255, 165, 0)
     counterLabel.Font = Enum.Font.GothamBold
     counterLabel.TextSize = 13
     counterLabel.TextStrokeTransparency = 0
     counterLabel.Visible = false
     counterLabel.Parent = billboard
 
-    -- Сохраняем ссылки в глобальные таблицы
     _G.CounterTexts = _G.CounterTexts or {}
     _G.CounterTexts[player] = counterLabel
     _G.NameTexts = _G.NameTexts or {}
-    _G.NameTexts[player] = billboard -- Сохраняем весь Billboard, чтобы включать его
+    _G.NameTexts[player] = billboard
 end
 
 -- ============================================================
--- ЛОГИКА АИМБОТА
+-- ПАРСЕР СКИЛЛОВ
+-- ============================================================
+task.spawn(function()
+    while running do
+        task.wait(0.1)
+        for _, player in ipairs(Players:GetPlayers()) do
+            if not player.Character or not player.Character:FindFirstChild("Humanoid") or player.Character.Humanoid.Health <= 0 then
+                if GlobalStates[player] then
+                    GlobalStates[player].Cooldowns = {}
+                    GlobalStates[player].SkillCds = {} -- <--- ДОБАВИТЬ ЭТО
+                    GlobalStates[player].SpawnTime = nil
+                end
+            else
+                local char = player.Character
+                if not GlobalStates[player] then GlobalStates[player] = {} end
+                if not GlobalStates[player].Cooldowns then GlobalStates[player].Cooldowns = {} end
+                
+                if not GlobalStates[player].SpawnTime then
+                    GlobalStates[player].SpawnTime = tick()
+                end
+                
+                if tick() - GlobalStates[player].SpawnTime > 1 then
+                    local function setupAnimator(animator)
+                        if animator and not animator:GetAttribute("ParserConnected") then
+                            animator:SetAttribute("ParserConnected", true)
+                            
+                            local animConn = animator.AnimationPlayed:Connect(function(track)
+                                local animId = tostring(track.Animation.AnimationId)
+                                local cleanId = animId:gsub("rbxassetid://", ""):gsub("http://www.roblox.com/asset/?id=", "")
+
+                                                                -- --- НОВОЕ: Отслеживаем НАШИ атаки ---
+                                                                if player == LocalPlayer and SkillMap[cleanId] then
+                                                                    -- Если мы юзнули скилл, запоминаем время
+                                                                    LastAttackTime = tick()
+                                                                end
+                                                                -- -------------------------------------
+                                
+                                if SkillMap[cleanId] then
+                                    local skillData = SkillMap[cleanId]
+
+                                        -- Если это Plasma Cannon, ставим флаг
+    if skillData.name == "Plasma Cannon" then
+        PlasmaCasting[player] = true
+    else
+        -- Если это ЛЮБОЙ другой скилл, сбрасываем флаг (чтобы не рисовало лишнего)
+        PlasmaCasting[player] = nil
+    end
+
+                                    
+                                    if not GlobalStates[player] then GlobalStates[player] = {} end
+                                    GlobalStates[player].LastSkill = skillData.name
+
+                                    if skillData.cd >= 9999 then
+                                        local isUlting = char:GetAttribute("Ulted") == true
+                                        if not isUlting then return end 
+                                    end
+
+                                    local cdKey = skillData.name
+GlobalStates[player].Cooldowns[cdKey] = {
+    endTime = tick() + skillData.cd,
+    maxCd = skillData.cd,
+    slot = skillData.slot -- <--- СОХРАНЯЕМ СЛОТ!
+}
+                                end
+                            end)
+                            table.insert(AllConnections, animConn)
+                        end
+                    end
+
+                    setupAnimator(char:FindFirstChild("Animator"))
+                    local humanoid = char:FindFirstChildOfClass("Humanoid")
+                    if humanoid then setupAnimator(humanoid:FindFirstChild("Animator")) end
+                    
+                    local mech = char:FindFirstChild("Mech")
+                    if mech then
+                        local animController = mech:FindFirstChild("AnimationController")
+                        if animController then setupAnimator(animController:FindFirstChild("Animator")) end
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- ============================================================
+-- ПАРСЕР PLASMA CANNON ДЛЯ СЕБЯ (LOCALPLAYER)
+-- ============================================================
+task.spawn(function()
+    while running do
+        task.wait(1)
+        local char = LocalPlayer.Character
+        if not char then continue end
+        
+        local humanoid = char:FindFirstChild("Humanoid")
+        if not humanoid then continue end
+        
+        local animator = humanoid:FindFirstChild("Animator")
+        if not animator or animator:GetAttribute("LocalPlasmaConnected") then continue end
+        
+        animator:SetAttribute("LocalPlasmaConnected", true)
+        
+        animator.AnimationPlayed:Connect(function(track)
+            local animId = tostring(track.Animation.AnimationId)
+            local cleanId = animId:gsub("rbxassetid://", ""):gsub("http://www.roblox.com/asset/?id=", "")
+            
+            if SkillMap[cleanId] then
+                local skillData = SkillMap[cleanId]
+                
+                -- Если ТЫ юзнул Plasma Cannon
+                if skillData.name == "Plasma Cannon" then
+                    PlasmaCasting[LocalPlayer] = true
+                end
+            end
+        end)
+    end
+    task.spawn(function()
+        while running do
+            task.wait(0.1)
+            for _, player in ipairs(Players:GetPlayers()) do
+                if player ~= LocalPlayer and player.Character then
+                    local char = player.Character
+                    local freeze = char:FindFirstChild("Freeze")
+                    
+                    if not freeze then
+                        PlasmaCasting[player] = nil
+                    end
+                end
+            end
+        end
+    end)
+end)
+
+
+
+-- ============================================================
+-- ОСНОВНОЙ ЦИКЛ ОТРИСОВКИ
 -- ============================================================
 mainConnection = RunService.RenderStepped:Connect(function()
     if not running then return end
 
-    if isAiming then
-        -- Ищем ближайшего к прицелу
+        -- --- НОВОЕ: Детект наших атак (M1 или зажатие) ---
+        if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+            LastAttackTime = tick() -- Обновляем время, пока зажата кнопка
+        end
+        -- ------------------------------------------------
+
+    -- Наводка и стрельба
+    if Toggles.AutoBotToggle and Toggles.AutoBotToggle.Value and botTarget then
+        local torso = botTarget.Character:FindFirstChild("HumanoidRootPart")
+        local humanoid = botTarget.Character:FindFirstChildOfClass("Humanoid")
+        
+        if torso and humanoid and humanoid.Health > 0 then
+            Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, torso.Position), Settings.AIM_SPEED)
+            
+            local isSniperReady = false
+            if LocalPlayer.Character then
+                if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then isSniperReady = true end
+            end
+
+            if isSniperReady then
+                local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
+                if onScreen then
+                    local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+                    local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    
+                    if dist < 20 then
+                        if mouse1press then
+                            mouse1press()
+                            task.wait(0.05)
+                            if mouse1release then mouse1release() end
+                        end
+                        
+                        local delayTime = Options.BotDelay and Options.BotDelay.Value or 2
+                        botCooldown = tick() + delayTime
+                        botTarget = nil
+                    end
+                end
+            end
+        else
+            botTarget = nil
+        end
+    elseif isAiming then
         if not currentTarget or not currentTarget.Character then
             local closest, shortest = nil, Settings.FOV
             local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-            
             for _, player in pairs(Players:GetPlayers()) do
                 if player ~= LocalPlayer and player.Character then
                     local torso = player.Character:FindFirstChild("HumanoidRootPart")
                     local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
-                    local state = GlobalStates[player]
-                    
-                    if torso and humanoid and humanoid.Health > 0 and state then
+                    if torso and humanoid and humanoid.Health > 0 then
                         local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
                         if onScreen then
                             local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                            if dist < shortest then
-                                
-                                -- ЛОГИКА АВТОБОТА (Фильтр проверок)
-                                local isValid = true
-                                if Toggles.AutoBotToggle and Toggles.AutoBotToggle.Value then
-                                    -- Если включен АвтоБот, проверяем ХП
-                                    if Options.ChecksList and Options.ChecksList.Value and Options.ChecksList.Value["Check HP < 70"] then
-                                        if state.Health >= 70 then
-                                            isValid = false -- Пропускаем, если ХП больше 70
-                                        end
-                                    end
-                                end
-                                
-                                if isValid then
-                                    shortest = dist
-                                    closest = player 
-                                end
-                            end
+                            if dist < shortest then shortest = dist; closest = player end
                         end
                     end
                 end
@@ -847,121 +1511,74 @@ mainConnection = RunService.RenderStepped:Connect(function()
             currentTarget = closest
         end
 
-        -- Наводимся на цель
         if currentTarget and currentTarget.Character then
             local torso = currentTarget.Character:FindFirstChild("HumanoidRootPart")
             local humanoid = currentTarget.Character:FindFirstChildOfClass("Humanoid")
-            
             if torso and humanoid and humanoid.Health > 0 then
                 Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, torso.Position), Settings.AIM_SPEED)
-                
-                -- ЛОГИКА ВЫСТРЕЛА (Если это АвтоБот)
-                if Toggles.AutoBotToggle and Toggles.AutoBotToggle.Value then
-                    -- Стреляем только если снайперка готова
-                    local isSniperReady = false
-                    if LocalPlayer.Character then
-                        if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then 
-                            isSniperReady = true 
-                        end
-                    end
-
-                    if isSniperReady then
-                        local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
-                        if onScreen then
-                            local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
-                            local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
-                            -- Если прицел точно на цели
-                            if dist < 15 then
-                                if mouse1press then
-                                    mouse1press()
-                                    task.wait(0.05)
-                                    if mouse1release then mouse1release() end
-                                end
-                            end
-                        end
-                    end
-                end
-                
-            else 
-                currentTarget = nil 
+            else
+                currentTarget = nil
             end
         end
     end
 
-    -- ============================================================
-    -- ESP ОТРИСОВКА (Спрашиваем у Наставника)
-    -- ============================================================
+    -- ESP Отрисовка
     for player, highlight in pairs(Highlights) do
         local state = GlobalStates[player]
         local character = player.Character
         
         if character and highlight.Parent and state then
-                -- Проверка режима (Снайпер / Всегда)
-    local isSniper = false
-    if LocalPlayer.Character then
-        if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then 
-            isSniper = true 
-        end
-    end
-    local shouldDraw = (Settings.ESPMode == "ALWAYS") or isSniper
+            local isSniper = false
+            if LocalPlayer.Character then
+                if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then 
+                    isSniper = true 
+                end
+            end
+            local shouldDraw = (Settings.ESPMode == "ALWAYS") or isSniper
 
-    if Settings.ESPEnabled and shouldDraw and state.Health and state.Health > 0 then
+            if Settings.ESPEnabled and shouldDraw and state.Health and state.Health > 0 then
                 highlight.Enabled = true
                 
-                -- Включаем сам Billboard с ником (если ESP включен)
                 if _G.NameTexts and _G.NameTexts[player] then
                     _G.NameTexts[player].Enabled = true
                 end
 
-                -- Приоритет 1: Iframe (Голубой) - если есть ForceField
                 if state.IsIframe then
                     highlight.OutlineColor = Color3.fromRGB(0, 150, 255)
                     highlight.FillColor = Color3.fromRGB(0, 150, 255)
                     if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
-                
-                -- Приоритет 2: Дез Каунтер (Черный)
                 elseif state.IsCounter then
                     highlight.OutlineColor = Color3.fromRGB(0, 0, 0)
                     highlight.FillColor = Color3.fromRGB(0, 0, 0)
                     if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = true end
-                
-                -- Приоритет 3: ХП
                 elseif state.Health > 70 then
-                    highlight.OutlineColor = Color3.fromRGB(255, 0, 0) -- Красный
+                    highlight.OutlineColor = Color3.fromRGB(255, 0, 0)
                     highlight.FillColor = Color3.fromRGB(255, 0, 0)
                     if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
-                
                 elseif state.Health <= 70 and state.Health > 15 then
-                    highlight.OutlineColor = Color3.fromRGB(0, 255, 0) -- Зеленый
+                    highlight.OutlineColor = Color3.fromRGB(0, 255, 0)
                     highlight.FillColor = Color3.fromRGB(0, 255, 0)
                     if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
-                
                 else
-                    highlight.OutlineColor = Color3.fromRGB(180, 0, 255) -- Фиолетовый
+                    highlight.OutlineColor = Color3.fromRGB(180, 0, 255)
                     highlight.FillColor = Color3.fromRGB(180, 0, 255)
                     if _G.CounterTexts and _G.CounterTexts[player] then _G.CounterTexts[player].Visible = false end
-
-                    
                 end
-                
             else
                 highlight.Enabled = false
                 if _G.NameTexts and _G.NameTexts[player] then
-                    _G.NameTexts[player].Enabled = false -- Скрываем ник вместе с обводкой
+                    _G.NameTexts[player].Enabled = false
                 end
             end
         end
     end
 
-    -- ============================================================
-    -- ОТРИСОВКА FOV
-    -- ============================================================
+    -- Отрисовка FOV
     if Settings.ShowFOV then
         fovCircle.Visible = true
         fovCircle.Position = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
         fovCircle.Radius = Settings.FOV
         
-        -- Меняем цвет в зависимости от того, наводится ли Аимбот
         if isAiming then
             fovCircle.Color = Settings.FOVColorOn
         else
@@ -971,9 +1588,7 @@ mainConnection = RunService.RenderStepped:Connect(function()
         fovCircle.Visible = false
     end
 
-    -- ============================================================
-    -- ЛОГИКА 2D ВИДЖЕТА
-    -- ============================================================
+    -- Логика 2D Виджета
     if TargetPlayer and Toggles.EnableWidgets.Value then
         local humanoid = TargetPlayer.Character and TargetPlayer.Character:FindFirstChildOfClass("Humanoid")
         local state = GlobalStates[TargetPlayer]
@@ -982,106 +1597,127 @@ mainConnection = RunService.RenderStepped:Connect(function()
             WidgetGui.Enabled = true
             NameText.Text = TargetPlayer.Name
             
-            -- Собираем текст для виджетов
             local widgetTextContent = ""
             
-             if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["HP"] then
-                local hp = math.floor(state.Health)
-                local hpColor = "#00FF00" -- Зеленый
-                if hp <= 15 then hpColor = "#FF0000" -- Красный
-                elseif hp <= 70 then hpColor = "#FFFF00" end -- Желтый
-                
-                -- Красивый формат: Серый текст "HP:" и цветное значение
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["HP"] then
+                local hp = math.floor(state.Health or 0)
+                local hpColor = "#00FF00"
+                if hp <= 15 then hpColor = "#FF0000"
+                elseif hp <= 70 then hpColor = "#FFFF00" end
                 widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">HP:</font> <font color="'..hpColor..'">'..hp..'</font>\n'
             end
 
-            -- Если выбран Evade
             if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Evade"] then
                 local evaText = "READY"
                 local evaColor = "#00FF00"
-                
-                -- Берем готовое число от Наставника
                 if state.EvadeTime and state.EvadeTime > 0 then
                     evaText = state.EvadeTime .. "s"
                     evaColor = "#FF6666"
                 end
-                
                 widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">EVA:</font> <font color="'..evaColor..'">'..evaText..'</font>\n'
             end
 
-                        -- Если выбран Death Counter
-                        if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Death Counter"] then
-                            local dcText = "OUT"
-                            local dcColor = "#AAAAAA" -- Серый (не в каунтере)
-                            
-                            if state.IsCounter then
-                                dcText = "IN"
-                                dcColor = "#FF0000" -- Красный (в каунтере)
-                            end
-                            
-                            widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">DC:</font> <font color="'..dcColor..'">'..dcText..'</font>\n'
-                        end
-            
-                        -- Если выбран Iframe
-                        if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Iframe"] then
-                            local iframeText = "OUT"
-                            local iframeColor = "#AAAAAA"
-                            
-                            if state.IsIframe then
-                                iframeText = "IN"
-                                iframeColor = "#00FFFF" -- Голубой (в ифрейме)
-                            end
-                            
-                            widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">IFRAME:</font> <font color="'..iframeColor..'">'..iframeText..'</font>\n'
-                        end
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Death Counter"] then
+                local dcText = "OUT"
+                local dcColor = "#AAAAAA"
+                if state.IsCounter then
+                    dcText = "IN"
+                    dcColor = "#FF0000"
+                end
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">DC:</font> <font color="'..dcColor..'">'..dcText..'</font>\n'
+            end
 
-                                    -- Если выбран Character
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Iframe"] then
+                local iframeText = "OUT"
+                local iframeColor = "#AAAAAA"
+                if state.IsIframe then
+                    iframeText = "IN"
+                    iframeColor = "#00FFFF"
+                end
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">IFRAME:</font> <font color="'..iframeColor..'">'..iframeText..'</font>\n'
+            end
+
             if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Character"] then
                 local charName = state.CharacterName or "Unknown"
                 widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">CHAR:</font> <font color="#FFFFFF">'..charName..'</font>\n'
             end
 
-            -- Если выбран Ulted
             if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Ulted"] then
                 local isUlt = state.Ulted
                 local uText = isUlt and "ON" or "OFF"
                 local uColor = isUlt and "#00FF00" or "#FF6666"
-                
                 widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">ULT:</font> <font color="'..uColor..'">'..uText..'</font>\n'
             end
 
-            -- Если выбран Ultimate
             if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Ultimate"] then
                 local ultVal = state.Ultimate or 0
                 local ultColor = "#FFFFFF"
-                if ultVal >= 100 then ultColor = "#00FF00" end -- Зеленый если шкала полная
-                
+                if ultVal >= 100 then ultColor = "#00FF00" end
                 widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">ULT %:</font> <font color="'..ultColor..'">'..ultVal..'</font>\n'
             end
+
+                        -- Kills и Total Kills
+                        if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Kills"] then
+                            local kills = state.Kills or "0"
+                            local totalKills = state.TotalKills or "0"
+                            widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">Kills:</font> <font color="#FF5555">'..kills..'</font>  ' ..
+                                                 '<font color="#AAAAAA">TKills:</font> <font color="#FF5555">'..totalKills..'</font>\n'
+                        end
             
-            -- Убираем лишний перенос строки в конце
+                        -- Ping
+                        if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Ping"] then
+                            local ping = state.Ping or 0
+                            local pingColor = "#00FF00" -- Зеленый (хороший пинг)
+                            if ping > 100 then pingColor = "#FFFF00" -- Желтый
+                            elseif ping > 200 then pingColor = "#FF0000" end -- Красный
+                            widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">Ping:</font> <font color="'..pingColor..'">'..ping..'</font>\n'
+                        end
+            
+                        -- Streak
+                        if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["Streak"] then
+                            local streak = state.Streak or 0
+                            local streakColor = "#FFFFFF"
+                            if streak >= 10 then streakColor = "#FFAA00" -- Оранжевый (огненная серия)
+                            elseif streak >= 5 then streakColor = "#FFFF00" end -- Желтый
+                            widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">Streak:</font> <font color="'..streakColor..'">'..streak..'</font>\n'
+                        end
+
+            if Options.WidgetsList and Options.WidgetsList.Value and Options.WidgetsList.Value["SkillCD"] then
+                local state = GlobalStates[TargetPlayer]
+                local slotTimes = { [1] = "ON", [2] = "ON", [3] = "ON", [4] = "ON" }
+                
+                if state and state.Cooldowns then
+                    for skillName, data in pairs(state.Cooldowns) do
+                        local timeLeft = data.endTime - tick()
+                        -- Если КД активно и у нас есть сохраненный слот
+                        if timeLeft > 0 and data.slot then
+                            slotTimes[data.slot] = math.ceil(timeLeft) .. "s"
+                        end
+                    end
+                end
+                
+                local finalText = string.format("1:%s  2:%s  3:%s  4:%s", slotTimes[1], slotTimes[2], slotTimes[3], slotTimes[4])
+                widgetTextContent = widgetTextContent .. '<font color="#AAAAAA">CD:</font> <font color="#FFFFFF">'..finalText..'</font>\n'
+            end
+
             if string.sub(widgetTextContent, -1) == "\n" then
                 widgetTextContent = string.sub(widgetTextContent, 1, -2)
             end
-            
             WidgetText.Text = widgetTextContent
             
         else
-            -- ЕСЛИ ИГРОК УМЕР
             if Toggles.ReturnAfterDeath.Value then
-                WidgetGui.Enabled = false -- Просто скрываем окно, TargetPlayer НЕ стираем
+                WidgetGui.Enabled = false
             else
                 WidgetGui.Enabled = false
-                TargetPlayer = nil -- Стираем, если тумблер выключен
+                TargetPlayer = nil
             end
         end
     else
         WidgetGui.Enabled = false
     end
 
-         -- ============================================================
-    -- ЛОГИКА ОБНОВЛЕНИЯ СПИСКА БИНДОВ
-    -- ============================================================
+    -- Логика списка биндов
     if Toggles.ShowBindsList and Toggles.ShowBindsList.Value then
         local bindTextContent = ""
         
@@ -1094,45 +1730,86 @@ mainConnection = RunService.RenderStepped:Connect(function()
             bindTextContent = bindTextContent .. '<font color="#AAAAAA">' .. name .. ':</font> <font color="#FFFFFF">' .. cleanKey(key) .. '</font> - ' .. statusText .. '\n'
         end
 
-        -- 1. Аимбот
         if Toggles.AimbotToggle and Options.AimKey then
             AddBind("Aimbot", Options.AimKey.Value, Toggles.AimbotToggle.Value)
         end
 
-        -- 2. АвтоБот
         if Toggles.AutoBotToggle and Options.AutoBotKey then
             AddBind("AutoBot", Options.AutoBotKey.Value, Toggles.AutoBotToggle.Value)
         end
 
-        -- 3. Виджеты (БЕЗ ON/OFF, ПРОСТО БИНД)
         if Options.WidgetBind then
-            local cleanKey = cleanKey(Options.WidgetBind.Value)
-            bindTextContent = bindTextContent .. '<font color="#AAAAAA">Widgets:</font> <font color="#FFFFFF">' .. cleanKey .. '</font>\n'
+            local cleanKeyVal = cleanKey(Options.WidgetBind.Value)
+            bindTextContent = bindTextContent .. '<font color="#AAAAAA">Widgets:</font> <font color="#FFFFFF">' .. cleanKeyVal .. '</font>\n'
         end
 
-        -- Убираем лишний перенос строки в конце
         if string.sub(bindTextContent, -1) == "\n" then
             bindTextContent = string.sub(bindTextContent, 1, -2)
         end
-
-        -- ДОБАВЛЯЕМ ОТСТУП СНИЗУ (невидимая точка, чтобы окно растянулось)
         bindTextContent = bindTextContent .. '\n<font color="#000000" size="4">.</font>'
-
         BindText.Text = bindTextContent
     end
 
+    -- Логика окна отладки
+    if Toggles.DebugMode and Toggles.DebugMode.Value then
+        local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+        local closest, shortest = nil, Settings.FOV
+        
+        for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local torso = player.Character:FindFirstChild("HumanoidRootPart")
+                if torso then
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
+                    if onScreen then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        if dist < shortest then shortest = dist; closest = player end
+                    end
+                end
+            end
+        end
+
+        if closest and closest.Character then
+            local state = GlobalStates[closest]
+            local torso = closest.Character:FindFirstChild("HumanoidRootPart")
+            
+            local rayOrigin = Camera.CFrame.Position
+            local rayDirection = (torso.Position - rayOrigin).Unit * (torso.Position - rayOrigin).Magnitude
+            local raycastParams = RaycastParams.new()
+            raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+            raycastParams.FilterDescendantsInstances = {LocalPlayer.Character, closest.Character}
+            local result = Workspace:Raycast(rayOrigin, rayDirection, raycastParams)
+            
+            local wallText = result and '<font color="#FF0000">BLOCKED</font>' or '<font color="#00FF00">CLEAR</font>'
+            
+            local hpText = "?"
+            local iframeText = "?"
+            local counterText = "?"
+            
+            if state then
+                if state.Health then hpText = tostring(math.floor(state.Health)) end
+                iframeText = state.IsIframe and '<font color="#FF0000">YES</font>' or '<font color="#00FF00">NO</font>'
+                counterText = state.IsCounter and '<font color="#FF0000">YES</font>' or '<font color="#00FF00">NO</font>'
+            end
+            
+            DebugText.Text = '<font color="#AAAAAA">Target:</font> <font color="#FFFFFF">'..closest.Name..'</font>\n' ..
+                             '<font color="#AAAAAA">HP:</font> <font color="#FFFFFF">'..hpText..'</font>\n' ..
+                             '<font color="#AAAAAA">Wall:</font> '..wallText..'\n' ..
+                             '<font color="#AAAAAA">Iframe:</font> '..iframeText..'\n' ..
+                             '<font color="#AAAAAA">Counter:</font> '..counterText
+        else
+            DebugText.Text = "Нет цели в прицеле"
+        end
+    end
 end)
 
 -- ============================================================
--- АВТО-ФИКСЕР ESP (Каждую секунду перерисовывает всё с нуля)
+-- АВТО-ФИКСЕР ESP
 -- ============================================================
 task.spawn(function()
     while running do
-        task.wait(1) -- Перерисовываем раз в секунду
-        
+        task.wait(1)
         local liveFolder = Workspace:FindFirstChild("Live")
         if liveFolder then
-            -- 1. Сначала ПОЛНОСТЬЮ чистим старые обводки и текст
             for plr, highlight in pairs(Highlights) do
                 if highlight then highlight:Destroy() end
                 if _G.CounterTexts and _G.CounterTexts[plr] then
@@ -1142,14 +1819,13 @@ task.spawn(function()
                     _G.CounterTexts[plr] = nil
                 end
             end
-            Highlights = {} -- Очищаем таблицу
+            Highlights = {}
             
-            -- 2. Заново проходимся по всем в Live и создаем обводки
             for _, child in ipairs(liveFolder:GetChildren()) do
                 if child:IsA("Model") then
                     local plr = Players:GetPlayerFromCharacter(child)
                     if plr and plr ~= LocalPlayer then
-                        CreateESP(plr, child) -- Создаем заново
+                        CreateESP(plr, child)
                     end
                 end
             end
@@ -1158,14 +1834,13 @@ task.spawn(function()
 end)
 
 -- ============================================================
--- АВТОБОТ ЛОГИКА (Управление Аимботом)
+-- ЛОГИКА АВТОБОТА
 -- ============================================================
 task.spawn(function()
     while running do
         task.wait(0.1)
         
         if Toggles.AutoBotToggle and Toggles.AutoBotToggle.Value then
-            -- 1. Проверяем готовность снайперки (SniperAim)
             local isSniperReady = false
             if LocalPlayer.Character then
                 if LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil then 
@@ -1173,16 +1848,283 @@ task.spawn(function()
                 end
             end
 
-            -- 2. Управляем FOV
             if isSniperReady then
-                -- Если снайперка готова, ставим макс FOV для поиска
-                Settings.FOV = 1000
-                if Options.AimFOV then Options.AimFOV:SetValue(1000) end
+                Settings.FOV = 436
+                if Options.AimFOV then Options.AimFOV:SetValue(436) end
             else
-                -- Если идет перезарядка, возвращаем старый FOV
                 if Settings.SavedFOV then
                     Settings.FOV = Settings.SavedFOV
                     if Options.AimFOV then Options.AimFOV:SetValue(Settings.SavedFOV) end
+                end
+            end
+
+            if tick() >= botCooldown then
+                local closest, shortest = nil, 9999
+                local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+                
+                for _, player in pairs(Players:GetPlayers()) do
+                    if player ~= LocalPlayer and player.Character then
+                        local torso = player.Character:FindFirstChild("HumanoidRootPart")
+                        local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+                        local state = GlobalStates[player]
+                        
+                        if torso and humanoid and humanoid.Health > 0 and state then
+                            local screenPos, onScreen = Camera:WorldToViewportPoint(torso.Position)
+                            if onScreen then
+                                local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                                if dist < shortest then
+                                    local isValid = true
+
+                                    if Options.ChecksList and Options.ChecksList.Value["Check HP < 70"] then
+                                        if state.Health >= 70 then isValid = false end
+                                    end
+
+                                    if Options.ChecksList and Options.ChecksList.Value["Check Iframe"] then
+                                        if state.IsIframe or player.Character:FindFirstChildOfClass("ForceField") then 
+                                            isValid = false 
+                                        end
+                                    end
+
+                                    if Options.ChecksList and Options.ChecksList.Value["Check Death Counter"] then
+                                        if state.IsCounter then isValid = false end
+                                    end
+
+                                    if Options.ChecksList and Options.ChecksList.Value["Check Walls"] then
+                                        local rayOrigin = Camera.CFrame.Position
+                                        local rayDirection = (torso.Position - rayOrigin).Unit * (torso.Position - rayOrigin).Magnitude
+                                        local raycastParams = RaycastParams.new()
+                                        raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+                                        raycastParams.FilterDescendantsInstances = {LocalPlayer.Character, player.Character}
+                                        local result = Workspace:Raycast(rayOrigin, rayDirection, raycastParams)
+                                        if result then isValid = false end
+                                    end
+
+                                    if isValid then
+                                        shortest = dist
+                                        closest = player
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+                botTarget = closest
+            else
+                botTarget = nil
+            end
+        else
+            botTarget = nil
+        end
+    end
+end)
+
+-- ============================================================
+-- СКАНЕР ВРЕМЕНИ УЛЬТЫ И СНАЙПЕРКИ
+-- ============================================================
+local ultStartTime = 0
+local isUltingLocal = false
+
+RunService.RenderStepped:Connect(function()
+    if not running then return end
+    
+    if Toggles.ShowUltTimer and Toggles.ShowUltTimer.Value then
+        local isZombie = LocalPlayer.Character and LocalPlayer.Character:GetAttribute("Character") == "Zombie"
+        local isSniperAim = LocalPlayer.Character and (LocalPlayer.Character:GetAttribute("SniperAim") ~= nil or LocalPlayer.Character:GetAttribute("Sniper Aim") ~= nil)
+        
+        local hasArsenal = false
+        if isZombie then
+            local backpack = LocalPlayer:FindFirstChild("Backpack")
+            local character = LocalPlayer.Character
+            
+            if (backpack and backpack:FindFirstChild("Arsenal")) or (character and character:FindFirstChild("Arsenal")) then
+                hasArsenal = true
+            end
+        end
+
+        if hasArsenal and not isUltingLocal then
+            ultStartTime = tick()
+            isUltingLocal = true
+        elseif not hasArsenal then
+            isUltingLocal = false
+            ultStartTime = 0
+        end
+
+        local centerX = Camera.ViewportSize.X / 2
+        local centerY = Camera.ViewportSize.Y / 2
+        local lineX = centerX + 40
+        local topY = centerY - 50
+        local bottomY = centerY + 50
+        local totalHeight = bottomY - topY
+
+        if isSniperAim then
+            if isUltingLocal then
+                local timeSinceStart = tick() - ultStartTime
+                if timeSinceStart <= 50 then
+                    local progress = timeSinceStart / 50
+                    ultTimerLine.Visible = true
+                    ultTimerLine.Color = Color3.fromRGB(0, 255, 0)
+                    ultTimerLine.From = Vector2.new(lineX, topY + (totalHeight * progress))
+                    ultTimerLine.To = Vector2.new(lineX, bottomY)
+                    sniperTimerLine.Visible = false
+                else
+                    local timeInRedZone = timeSinceStart - 50
+                    local progress = math.clamp(timeInRedZone / 32, 0, 1)
+                    ultTimerLine.Visible = false
+                    sniperTimerLine.Visible = true
+                    sniperTimerLine.Color = Color3.fromRGB(255, 50, 50)
+                    sniperTimerLine.From = Vector2.new(lineX, topY + (totalHeight * progress))
+                    sniperTimerLine.To = Vector2.new(lineX, bottomY)
+                end
+            else
+                ultTimerLine.Visible = false
+                sniperTimerLine.Visible = false
+            end
+        else
+            ultTimerLine.Visible = false
+            sniperTimerLine.Visible = false
+        end
+    else
+        ultTimerLine.Visible = false
+        sniperTimerLine.Visible = false
+    end
+end)
+
+game:GetService("UserInputService").InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed or input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
+    if tick() < BlockM1Until then
+        -- Сбрасываем фокус мыши, чтобы игра думала, что мы кликнули в пустоту
+        pcall(function()
+            game:GetService("UserInputService").MouseIconEnabled = false
+            task.wait(0.1)
+            game:GetService("UserInputService").MouseIconEnabled = true
+        end)
+    end
+end)
+
+-- ============================================================
+-- ОТРИСОВКА ЛИНИИ PLASMA CANNON (БЕЗ ДУБЛИКАТОВ)
+-- ============================================================
+local PLASMA_LENGTH = 103.5
+local PLASMA_WIDTH = 11.5
+local PLASMA_SEGMENTS = 10
+local plasmaSegmentLength = PLASMA_LENGTH / PLASMA_SEGMENTS
+
+-- Если старые треугольники остались в памяти, удаляем их
+if _G.PlasmaQuads then
+    for _, tri in ipairs(_G.PlasmaQuads) do
+        pcall(function() tri:Remove() end)
+    end
+end
+
+local PlasmaQuads = {}
+for i = 1, PLASMA_SEGMENTS * 2 do
+    local tri = Drawing.new("Triangle")
+    tri.Filled = true
+    tri.Color = Color3.fromRGB(255, 0, 0)
+    tri.Transparency = 0.5
+    tri.Visible = false
+    table.insert(PlasmaQuads, tri)
+end
+_G.PlasmaQuads = PlasmaQuads -- Сохраняем в глобалку, чтобы при перезапуске удалить
+
+RunService.RenderStepped:Connect(function()
+        -- Если скрипт выгружен, прячем линию и выходим
+        if not running then
+            for _, tri in ipairs(PlasmaQuads) do 
+                pcall(function() tri.Visible = false end) 
+            end
+            return
+        end
+    
+        if not Settings.PlasmaEnabled then
+            for _, tri in ipairs(PlasmaQuads) do tri.Visible = false end
+            return
+        end
+    if not Settings.PlasmaEnabled then
+        for _, tri in ipairs(PlasmaQuads) do tri.Visible = false end
+        return
+    end
+
+    -- Сбрасываем видимость перед отрисовкой
+    for _, tri in ipairs(PlasmaQuads) do tri.Visible = false end
+
+    -- Создаем таблицу, чтобы отслеживать, кому уже нарисовали линию в этом кадре
+    local DrawnForPlayer = {}
+
+    for _, player in ipairs(Players:GetPlayers()) do
+        if player.Character and not DrawnForPlayer[player] then
+            local char = player.Character
+            local humanoid = char:FindFirstChildOfClass("Humanoid")
+            local hisRoot = char:FindFirstChild("HumanoidRootPart")
+            local freeze = char:FindFirstChild("Freeze") 
+            
+            if humanoid and hisRoot and freeze then
+                local animator = humanoid:FindFirstChild("Animator")
+                local isPlasma = false
+                
+                if animator then
+                    local playingTracks = animator:GetPlayingAnimationTracks()
+                    for _, track in ipairs(playingTracks) do
+                        local animId = tostring(track.Animation.AnimationId)
+                        local cleanId = animId:gsub("rbxassetid://", ""):gsub("http://www.roblox.com/asset/?id=", "")
+                        
+                        if SkillMap[cleanId] and SkillMap[cleanId].name == "Plasma Cannon" then
+                            isPlasma = true
+                            break
+                        end
+                    end
+                end
+                
+                if not isPlasma and PlasmaCasting[player] then
+                    isPlasma = true
+                end
+
+                if isPlasma then
+                    PlasmaCasting[player] = true
+                    DrawnForPlayer[player] = true -- Запоминаем, что ему нарисовали
+                    
+                    local lookVector = hisRoot.CFrame.LookVector
+                    lookVector = Vector3.new(lookVector.X, 0, lookVector.Z).Unit
+                    local rightVector = lookVector:Cross(Vector3.new(0, 1, 0)).Unit
+                    
+                    local startPos = hisRoot.Position - Vector3.new(0, 2.5, 0)
+
+                    for i = 1, PLASMA_SEGMENTS do
+                        local offsetStart = (i - 1) * plasmaSegmentLength
+                        local offsetEnd = i * plasmaSegmentLength
+
+                        local p1 = startPos + lookVector * offsetStart - rightVector * (PLASMA_WIDTH / 2)
+                        local p2 = startPos + lookVector * offsetStart + rightVector * (PLASMA_WIDTH / 2)
+                        local p3 = startPos + lookVector * offsetEnd + rightVector * (PLASMA_WIDTH / 2)
+                        local p4 = startPos + lookVector * offsetEnd - rightVector * (PLASMA_WIDTH / 2)
+
+                        local v1, on1 = Camera:WorldToViewportPoint(p1)
+                        local v2, on2 = Camera:WorldToViewportPoint(p2)
+                        local v3, on3 = Camera:WorldToViewportPoint(p3)
+                        local v4, on4 = Camera:WorldToViewportPoint(p4)
+
+                        local tri1 = PlasmaQuads[(i - 1) * 2 + 1]
+                        local tri2 = PlasmaQuads[(i - 1) * 2 + 2]
+
+                        if on1 and on2 and on3 then
+                            tri1.PointA = Vector2.new(v1.X, v1.Y)
+                            tri1.PointB = Vector2.new(v2.X, v2.Y)
+                            tri1.PointC = Vector2.new(v3.X, v3.Y)
+                            tri1.Visible = true
+                        end
+
+                        if on1 and on3 and on4 then
+                            tri2.PointA = Vector2.new(v1.X, v1.Y)
+                            tri2.PointB = Vector2.new(v3.X, v3.Y)
+                            tri2.PointC = Vector2.new(v4.X, v4.Y)
+                            tri2.Visible = true
+                        end
+                    end
+                end
+            else
+                -- Очищаем память, если Freeze пропал
+                if not freeze then
+                    PlasmaCasting[player] = nil
                 end
             end
         end
