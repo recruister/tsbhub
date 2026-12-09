@@ -1019,6 +1019,140 @@ MainGroup:AddButton({
 })
 
 -- ============================================================
+-- КНОПКА ЗАМЕНЫ ТЕМЫ МОНСТР ГАРОУ (ФИНАЛЬНЫЕ 2 СЕКУНДЫ ПРИ СМЕРТИ)
+-- ============================================================
+local MGarouThemeEnabled = false
+local MGarouConnection = nil
+local MGarouHealthConnection = nil
+local currentGarouSound = nil
+
+MainGroup:AddButton({
+    Text = "Replace MGarou theme",
+    DoubleClick = false,
+    Func = function()
+        MGarouThemeEnabled = not MGarouThemeEnabled
+        
+        if MGarouThemeEnabled then
+            
+            if not getcustomasset then
+                MGarouThemeEnabled = false
+                return
+            end
+
+            local MUSIC_PATH = "C:/Lynx/Workspace/LimitBreaker.mp3"
+            local success, myAssetId = pcall(function()
+                return getcustomasset(MUSIC_PATH)
+            end)
+
+            if not success or not myAssetId then
+                MGarouThemeEnabled = false
+                return
+            end
+
+
+            local function PlayLimitBreaker()
+                if currentGarouSound then
+                    currentGarouSound:Destroy()
+                    currentGarouSound = nil
+                end
+
+                local char = LocalPlayer.Character
+                if not char then return end
+                local root = char:FindFirstChild("HumanoidRootPart")
+                if not root then return end
+
+                local sound = Instance.new("Sound")
+                sound.Name = "LimitBreakerTheme"
+                sound.SoundId = myAssetId
+                sound.Volume = 1
+                sound.Looped = false 
+                sound.Parent = root
+                sound:Play()
+                
+                currentGarouSound = sound
+
+                -- Ждем загрузки звука, чтобы узнать его длительность
+                sound.Loaded:Connect(function()
+                end)
+
+                sound.Ended:Connect(function()
+                    if sound then
+                        sound:Destroy()
+                        if currentGarouSound == sound then currentGarouSound = nil end
+                    end
+                end)
+            end
+
+            -- Функция для отслеживания смерти
+            local function SetupHealthWatcher(char)
+                if MGarouHealthConnection then MGarouHealthConnection:Disconnect() end
+                
+                local humanoid = char:WaitForChild("Humanoid", 5)
+                if not humanoid then return end
+
+                MGarouHealthConnection = humanoid.HealthChanged:Connect(function(health)
+                    -- Если здоровье упало до 0 (смерть)
+                    if health <= 0 then
+                        if currentGarouSound and currentGarouSound.IsPlaying then
+                            -- Проверяем, что мы знаем длительность
+                            if currentGarouSound.TimeLength > 0 then
+                                -- Перематываем на последние 2 секунды
+                                local finalTime = currentGarouSound.TimeLength - 4
+                                if finalTime > 0 then
+                                    currentGarouSound.TimePosition = finalTime
+                                end
+                            else
+                            end
+                        end
+                    end
+                end)
+            end
+
+            local function SetupCharacter(char)
+                if MGarouConnection then MGarouConnection:Disconnect() end
+                
+                MGarouConnection = char:GetAttributeChangedSignal("Ulted"):Connect(function()
+                    local isUlting = char:GetAttribute("Ulted")
+                    local charType = char:GetAttribute("Character")
+                    
+                    if isUlting and charType == "Monster" then
+                        task.delay(3, function()
+                            if char and char:GetAttribute("Ulted") == true then
+                                PlayLimitBreaker()
+                            end
+                        end)
+                    end
+                end)
+                
+                if char:GetAttribute("Ulted") == true and char:GetAttribute("Character") == "Monster" then
+                    task.delay(6, PlayLimitBreaker)
+                end
+                
+                SetupHealthWatcher(char)
+            end
+
+            if LocalPlayer.Character then
+                SetupCharacter(LocalPlayer.Character)
+            end
+            
+            table.insert(EmoteL_Connections, LocalPlayer.CharacterAdded:Connect(function(newChar)
+                if MGarouThemeEnabled then
+                    SetupCharacter(newChar)
+                end
+            end))
+            
+        else
+            if MGarouConnection then MGarouConnection:Disconnect() end
+            if MGarouHealthConnection then MGarouHealthConnection:Disconnect() end
+            if currentGarouSound then
+                currentGarouSound:Destroy()
+                currentGarouSound = nil
+            end
+        end
+    end
+})
+
+-- ============================================================
 -- ВКЛАДКА MAIN (ZOMBIEMAN)
 -- ============================================================
 local ZombieGroup = Tabs.Main:AddGroupbox({
