@@ -1,11 +1,10 @@
     -- ============================================================
     -- ЧИСТЫЙ СКРИПТ (БАЗА OBSIDIAN + ZOMBIEMAN)
     -- ============================================================
-    local ObsidianBase = "https://raw.githubusercontent.com/deividcomsono/Obsidian/main/"
+    local Library = loadstring(readfile("Obsidian/Library.lua"))()
+    local ThemeManager = loadstring(readfile("Obsidian/ThemeManager.lua"))()
+    local SaveManager = loadstring(readfile("Obsidian/SaveManager.lua"))()
 
-    local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua"))()
-    local ThemeManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/addons/ThemeManager.lua"))()
-    local SaveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/deividcomsono/Obsidian/main/addons/SaveManager.lua"))()
 
     local Options = Library.Options
     local Toggles = Library.Toggles
